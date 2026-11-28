@@ -4,7 +4,7 @@
 * @author ace.
 * @source https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js
 * @authorLink https://github.com/AceLikesGhosts/bd-plugins
-* @version 2.0.1
+* @version 2.1.0
 * @authorId 327639826075484162
 */
     
@@ -98,7 +98,7 @@ var config_default = {
   author: "ace.",
   source: "https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js",
   authorLink: "https://github.com/AceLikesGhosts/bd-plugins",
-  version: "2.0.1",
+  version: "2.1.0",
   authorId: "327639826075484162"
 };
 
@@ -598,6 +598,41 @@ function handleVoiceStateUpdate(vs) {
   }
 }
 
+// plugins/DadscordCustomVCs/patches/PatchCallUser.tsx
+function CrownIcon(props) {
+  return /* @__PURE__ */ React.createElement("svg", { width: "1em", height: "1em", viewBox: "0 0 24 24", fill: "none", xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", focusable: "false", ...props }, /* @__PURE__ */ React.createElement("path", { d: "M4 19H20M4 5V16H20V5L16 9L12 5L8 9L4 5Z", stroke: "orange", strokeWidth: "1.5", strokeLinecap: "round", strokeLinejoin: "round" }));
+}
+async function PatchCallUser() {
+  const classes = await BdApi.Webpack.waitForModule(BdApi.Webpack.Filters.bySource("iconGroup_", "icon_"));
+  let iconGroupClass;
+  let iconClass;
+  for (const [_, value] of Object.entries(classes)) {
+    if (value?.includes("iconGroup_")) {
+      iconGroupClass = value;
+    }
+    if (value?.includes("icon_")) {
+      iconClass = value;
+    }
+  }
+  const mod = (await BdApi.Webpack.waitForModule(BdApi.Webpack.Filters.bySource("activity", "disconnected", "playstation", "xbox"), { raw: true })).declarations;
+  let modKey;
+  for (const [key, value] of Object.entries(mod)) {
+    if (value?.toString()?.includes("playstation")) {
+      modKey = key;
+    }
+  }
+  BdApi.Patcher.after(config_default.name, mod, modKey, (_, [args], ret) => {
+    if (!DadscordAutoBans.settings.showVoiceOwnerIcon) {
+      return;
+    }
+    const channel = ChannelStore_default.getChannel(args.channelId);
+    if (!ownsVoiceChat(args.user.id, channel?.permissionOverwrites_)) {
+      return;
+    }
+    ret.props.children.push(/* @__PURE__ */ React.createElement("div", { className: iconGroupClass }, /* @__PURE__ */ React.createElement(CrownIcon, { className: iconClass })));
+  });
+}
+
 // plugins/DadscordCustomVCs/index.ts
 var DADSCORD_GUILD_ID = "319560327719026709";
 var DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
@@ -646,6 +681,7 @@ var DadscordAutoBans = class _DadscordAutoBans {
     _DadscordAutoBans.settings.autoBanUserIds.set("1462469900764446905", { reason: "", timestamp: /* @__PURE__ */ new Date(0) });
     _DadscordAutoBans.settings.autoBanUserIds.set("1418532324886183946", { reason: "", timestamp: /* @__PURE__ */ new Date(0) });
     _DadscordAutoBans.userContextCancel = PatchUserContext();
+    PatchCallUser();
     Dispatcher_default._interceptors.push(PatchInteractionModalCreate);
     Dispatcher_default.subscribe("MESSAGE_CREATE", onMessageCreate);
     Dispatcher_default.subscribe("VOICE_STATE_UPDATES", onVoiceStateUpdate);
@@ -653,6 +689,7 @@ var DadscordAutoBans = class _DadscordAutoBans {
   stop() {
     logger.log("saving settings");
     saveSettings();
+    BdApi.Patcher.unpatchAll(config_default.name);
     _DadscordAutoBans.userContextCancel();
     Dispatcher_default._interceptors.splice(Dispatcher_default._interceptors.indexOf(PatchInteractionModalCreate), 1);
     Dispatcher_default.unsubscribe("MESSAGE_CREATE", onMessageCreate);

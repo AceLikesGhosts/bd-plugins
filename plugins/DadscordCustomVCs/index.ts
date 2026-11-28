@@ -8,6 +8,7 @@ import { PatchInteractionModalCreate } from './patches/PatchInteractionModalCrea
 import PatchUserContext from './patches/PatchUserContext';
 import { Settings } from './components/Settings';
 import { onVoiceStateUpdate } from './events/voiceStateUpdate';
+import { PatchCallUser } from './patches/PatchCallUser';
 export { meta };
 
 export const DADSCORD_GUILD_ID = '319560327719026709';
@@ -71,6 +72,7 @@ export default class DadscordAutoBans implements Plugin {
         DadscordAutoBans.settings.autoBanUserIds.set('1462469900764446905', { reason: "", timestamp: new Date(0) });
         DadscordAutoBans.settings.autoBanUserIds.set('1418532324886183946', { reason: "", timestamp: new Date(0) });
         DadscordAutoBans.userContextCancel = PatchUserContext();
+        PatchCallUser();
 
         Dispatcher._interceptors.push(PatchInteractionModalCreate);
 
@@ -83,6 +85,8 @@ export default class DadscordAutoBans implements Plugin {
         logger.log('saving settings');
 
         saveSettings();
+
+        BdApi.Patcher.unpatchAll(meta.name);
 
         DadscordAutoBans.userContextCancel();
         Dispatcher._interceptors.splice(Dispatcher._interceptors.indexOf(PatchInteractionModalCreate), 1);
