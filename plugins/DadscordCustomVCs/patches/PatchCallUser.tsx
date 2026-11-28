@@ -31,18 +31,36 @@ export async function PatchCallUser() {
         }
     }
 
-    BdApi.Patcher.after(meta.name, mod, modKey, (_, [args], ret) => {
+    BdApi.Patcher.instead(meta.name, mod, modKey, (_, args, original) => {
+        const ret = original(...args);
+
         if(!DadscordAutoBans.settings.showVoiceOwnerIcon) {
-            return;
+            return ret;
         }
 
-        const channel = ChannelStore.getChannel(args.channelId);
-        if(!ownsVoiceChat(args.user.id, channel?.permissionOverwrites_)) {
-            return;
+        const channel = ChannelStore.getChannel(args[0].channelId);
+
+        if(!ownsVoiceChat(args[0].user.id, channel?.permissionOverwrites_)) {
+            return ret;
         }
 
-        ret.props.children.push(<div className={iconGroupClass}>
-            <CrownIcon className={iconClass} />
-        </div>);
+        const crown = (
+            <div className={iconGroupClass}>
+                <CrownIcon className={iconClass} />
+            </div>
+        );
+
+        if(!ret) {
+            return crown;
+        }
+
+        return React.cloneElement(ret, {
+            children: React.createElement(
+                React.Fragment,
+                null,
+                ret.props.children,
+                crown
+            )
+        });
     });
 }

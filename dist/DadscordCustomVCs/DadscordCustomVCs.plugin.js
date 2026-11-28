@@ -4,7 +4,7 @@
 * @author ace.
 * @source https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js
 * @authorLink https://github.com/AceLikesGhosts/bd-plugins
-* @version 2.1.0
+* @version 2.1.1
 * @authorId 327639826075484162
 */
     
@@ -98,7 +98,7 @@ var config_default = {
   author: "ace.",
   source: "https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js",
   authorLink: "https://github.com/AceLikesGhosts/bd-plugins",
-  version: "2.1.0",
+  version: "2.1.1",
   authorId: "327639826075484162"
 };
 
@@ -621,15 +621,27 @@ async function PatchCallUser() {
       modKey = key;
     }
   }
-  BdApi.Patcher.after(config_default.name, mod, modKey, (_, [args], ret) => {
+  BdApi.Patcher.instead(config_default.name, mod, modKey, (_, args, original) => {
+    const ret = original(...args);
     if (!DadscordAutoBans.settings.showVoiceOwnerIcon) {
-      return;
+      return ret;
     }
-    const channel = ChannelStore_default.getChannel(args.channelId);
-    if (!ownsVoiceChat(args.user.id, channel?.permissionOverwrites_)) {
-      return;
+    const channel = ChannelStore_default.getChannel(args[0].channelId);
+    if (!ownsVoiceChat(args[0].user.id, channel?.permissionOverwrites_)) {
+      return ret;
     }
-    ret.props.children.push(/* @__PURE__ */ React.createElement("div", { className: iconGroupClass }, /* @__PURE__ */ React.createElement(CrownIcon, { className: iconClass })));
+    const crown = /* @__PURE__ */ React.createElement("div", { className: iconGroupClass }, /* @__PURE__ */ React.createElement(CrownIcon, { className: iconClass }));
+    if (!ret) {
+      return crown;
+    }
+    return React.cloneElement(ret, {
+      children: React.createElement(
+        React.Fragment,
+        null,
+        ret.props.children,
+        crown
+      )
+    });
   });
 }
 
