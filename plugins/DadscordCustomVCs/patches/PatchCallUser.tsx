@@ -1,6 +1,6 @@
 import { React } from '@lib/components';
-import DadscordAutoBans, { meta, ownsVoiceChat } from '..';
 import ChannelStore from '@lib/stores/ChannelStore';
+import DadscordAutoBans, { meta, ownsVoiceChat } from '..';
 
 function CrownIcon(props: any) {
     return <svg width={"1em"} height={"1em"} viewBox={"0 0 24 24"} fill={"none"} xmlns={"http://www.w3.org/2000/svg"} aria-hidden={"true"} focusable={"false"} {...props}>
