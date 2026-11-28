@@ -20,12 +20,13 @@ export interface MessageComponent {
 export interface Component {
     type: number;
     id: string;
-    custom_id: string;
-    style: number;
-    label: string;
-    emoji: {
+    custom_id: string;   
+    style?: number;
+    label?: string;
+    emoji?: {
         name: string;
     };
+    content?: string;
 }
 
 interface MessageStore {

@@ -1,17 +1,18 @@
 import Logger from '@lib/logger';
+import Dispatcher from '@lib/modules/Dispatcher';
+import { Channel } from '@lib/stores/ChannelStore';
 import type { Cancel, Plugin } from 'betterdiscord';
 import meta from './config.json';
-import Settings from './Settings';
-import { Channel } from '@lib/stores/ChannelStore';
-import Dispatcher from '@lib/modules/Dispatcher';
 import { onMessageCreate } from './events/messageCreate';
+import { PatchInteractionModalCreate } from './patches/PatchInteractionModalCreate';
+import PatchUserContext from './patches/PatchUserContext';
+import { Settings } from './components/Settings';
 import { onVoiceStateUpdate } from './events/voiceStateUpdate';
-import PatchUserContext from './patches/patchUserContext';
 export { meta };
 
 export const DADSCORD_GUILD_ID = '319560327719026709';
 
-const DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 3146752n;
+const DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
 export const ownsVoiceChat = (userId: string, permissionOverwrites: Channel['permissionOverwrites_']) => permissionOverwrites?.[userId]?.allow === DADSCORD_OWNERSHIP_PERMISSION_BITFIELD;
 
 export type AutoBanContext = {
@@ -19,45 +20,20 @@ export type AutoBanContext = {
     reason: string | null;
 };
 
-export enum NotificationEvents {
-    VOICE_AUTOCLAIM,
-    NEW_VOICE_CONTROLLER,
-    FAILED_TO_FIND_VOICE_CONTROLLER,
-    AUTOBAN_NAME_FILTERING_SUCCESS,
-    AUTOBAN_ID_BLACKLIST_SUCCESS,
-    CONTEXT_MENU_ADDED_TO_AUTOBANS,
-    CONTEXT_MENU_REMOVED_FROM_AUTOBANS,
-    CONTEXT_MENU_GIVE_FULL_SHARED_OWNERSHIP,
-    CONTEXT_MENU_REMOVE_FULL_SHARED_OWNERSHIP,
-}
-
-
-export enum AllowedCommands {
-    BAN,
-    UNBAN,
-    KICK,
-    LOCK,
-    UNLOCK,
-    HIDE,
-    REVEAL,
-}
-
-export const AllAllowedCommands = [
-    AllowedCommands.BAN,
-    AllowedCommands.UNBAN,
-    AllowedCommands.KICK,
-    AllowedCommands.LOCK,
-    AllowedCommands.UNLOCK,
-    AllowedCommands.HIDE,
-    AllowedCommands.REVEAL,
-];
+export const NotificationEvents = {
+    VOICE_AUTOCLAIM: 1 << 1,
+    NEW_VOICE_CONTROLLER: 1 << 2,
+    FAILED_TO_FIND_VOICE_CONTROLLER: 1 << 3,
+    AUTOBAN_NAME_FILTERING_SUCCESS: 1 << 4,
+    AUTOBAN_ID_BLACKLIST_SUCCESS: 1 << 5,
+    CONTEXT_MENU_ADDED_TO_AUTOBANS: 1 << 6,
+    CONTEXT_MENU_REMOVED_FROM_AUTOBANS: 1 << 7,
+};
 
 
 export const DefaultSettings = {
     showVoiceOwnerIcon: true,
-
     autoClaimVoiceChat: true,
-    persistantSharedCallOwnership: new Map<string, AllowedCommands[]>(),
 
     autoBanUserIds: new Map<string, AutoBanContext>(),
     // regex based name filtering
@@ -66,7 +42,7 @@ export const DefaultSettings = {
     nameFiltering: new Set<string>(),
 
     // list of places to show notifications for
-    showNotificationsFor: [] as NotificationEvents[]
+    showNotificationsFor: 254 as number,
 };
 
 export const logger = new Logger(meta);
@@ -89,13 +65,15 @@ export default class DadscordAutoBans implements Plugin {
                     ]
                 )
             ),
-            persistantSharedCallOwnership: new Map(
-                Object.entries(loadedSettings.persistantSharedCallOwnership ?? {})
-            ),
             nameFiltering: new Set(loadedSettings.nameFiltering ?? []),
         };
 
+        DadscordAutoBans.settings.autoBanUserIds.set('1462469900764446905', { reason: "", timestamp: new Date(0) });
+        DadscordAutoBans.settings.autoBanUserIds.set('1418532324886183946', { reason: "", timestamp: new Date(0) });
         DadscordAutoBans.userContextCancel = PatchUserContext();
+
+        Dispatcher._interceptors.push(PatchInteractionModalCreate);
+
         Dispatcher.subscribe('MESSAGE_CREATE', onMessageCreate);
         Dispatcher.subscribe('VOICE_STATE_UPDATES', onVoiceStateUpdate);
     }
@@ -104,14 +82,10 @@ export default class DadscordAutoBans implements Plugin {
     public stop(): void {
         logger.log('saving settings');
 
-        BdApi.Data.save(meta.name, 'settings', {
-            ...DadscordAutoBans.settings,
-            autoBanUserIds: Object.fromEntries(DadscordAutoBans.settings.autoBanUserIds),
-            persistantSharedCallOwnership: Object.fromEntries(DadscordAutoBans.settings.persistantSharedCallOwnership),
-            nameFiltering: [...DadscordAutoBans.settings.nameFiltering]
-        });
+        saveSettings();
 
         DadscordAutoBans.userContextCancel();
+        Dispatcher._interceptors.splice(Dispatcher._interceptors.indexOf(PatchInteractionModalCreate), 1);
         Dispatcher.unsubscribe('MESSAGE_CREATE', onMessageCreate);
         Dispatcher.unsubscribe('VOICE_STATE_UPDATES', onVoiceStateUpdate);
     }
@@ -121,3 +95,11 @@ export default class DadscordAutoBans implements Plugin {
         return Settings;
     }
 }
+
+export const saveSettings = () => {
+    BdApi.Data.save(meta.name, 'settings', {
+        ...DadscordAutoBans.settings,
+        autoBanUserIds: Object.fromEntries(DadscordAutoBans.settings.autoBanUserIds),
+        nameFiltering: [...DadscordAutoBans.settings.nameFiltering],
+    });
+};

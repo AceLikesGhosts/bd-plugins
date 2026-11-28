@@ -1,6 +1,6 @@
 import { React } from '@lib/components';
 import Flex from '@lib/components/Flex';
-import DadscordNameFilter from '..';
+import DadscordNameFilter, { saveSettings } from '..';
 const { Text, TextInput, Button } = BdApi.Components;
 
 function NameFilterItem({
@@ -33,19 +33,19 @@ function NameFilterItem({
     );
 }
 
-export function NameFilterModal() {
+export function NameFiltering() {
     const [nameFilters, setNameFilters] = React.useState(new Set<string>(DadscordNameFilter.settings.nameFiltering));
     const [newFilter, setNewFilter] = React.useState('');
 
     const addFilter = (filter: string) => {
-        if(!filter) return; // Don't add if filter is empty
+        if(!filter) return;
 
         const updatedFilters = new Set(nameFilters);
         updatedFilters.add(filter);
         setNameFilters(updatedFilters);
 
-        // Save the new state to the settings
         DadscordNameFilter.settings.nameFiltering = updatedFilters;
+        saveSettings();
     };
 
     const removeFilter = (filter: string) => {
@@ -53,8 +53,8 @@ export function NameFilterModal() {
         updatedFilters.delete(filter);
         setNameFilters(updatedFilters);
 
-        // Save the updated state to the settings
         DadscordNameFilter.settings.nameFiltering = updatedFilters;
+        saveSettings();
     };
 
     return (

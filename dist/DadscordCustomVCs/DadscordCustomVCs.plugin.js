@@ -4,7 +4,7 @@
 * @author ace.
 * @source https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js
 * @authorLink https://github.com/AceLikesGhosts/bd-plugins
-* @version 1.0.4
+* @version 2.0.0
 * @authorId 327639826075484162
 */
     
@@ -30,15 +30,14 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // plugins/DadscordCustomVCs/index.ts
 var index_exports = {};
 __export(index_exports, {
-  AllAllowedCommands: () => AllAllowedCommands,
-  AllowedCommands: () => AllowedCommands,
   DADSCORD_GUILD_ID: () => DADSCORD_GUILD_ID,
-  DefaultSettings: () => DefaultSettings,
+  DefaultSettings: () => DefaultSettings2,
   NotificationEvents: () => NotificationEvents,
   default: () => DadscordAutoBans,
   logger: () => logger,
   meta: () => config_default,
-  ownsVoiceChat: () => ownsVoiceChat
+  ownsVoiceChat: () => ownsVoiceChat,
+  saveSettings: () => saveSettings
 });
 module.exports = __toCommonJS(index_exports);
 
@@ -88,6 +87,9 @@ var Logger = class {
   }
 };
 
+// lib/modules/Dispatcher.ts
+var Dispatcher_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("dispatch", "subscribe", "register", { searchExports: true });
+
 // plugins/DadscordCustomVCs/config.json
 var config_default = {
   $schema: "../../config_schema.jsonc",
@@ -96,13 +98,189 @@ var config_default = {
   author: "ace.",
   source: "https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js",
   authorLink: "https://github.com/AceLikesGhosts/bd-plugins",
-  version: "1.0.4",
+  version: "2.0.0",
   authorId: "327639826075484162"
 };
+
+// lib/stores/ChannelStore.ts
+var ChannelStore_default = BdApi.Webpack.getStore("ChannelStore");
+
+// lib/stores/UserStore.ts
+var UserStore_default = /* @__PURE__ */ BdApi.Webpack.getStore("UserStore");
+
+// lib/stores/VoiceStateStore.ts
+var VoiceStateStore_default = BdApi.Webpack.getByKeys("getVoiceStateForUser");
+
+// lib/modules/HTTP.ts
+var HTTP_default = BdApi.Webpack.getModule(BdApi.Webpack.Filters.bySource("cleanupRequestEntry: rate limit for"), {
+  map: {
+    rest: (m) => m?.del && m?.get
+  }
+}).rest;
+
+// lib/stores/AuthenticationStore.ts
+var AuthenticationStore_default = /* @__PURE__ */ BdApi.Webpack.getStore("AuthenticationStore");
+
+// plugins/DadscordCustomVCs/voiceController.ts
+var ignoreInteractionNonces = /* @__PURE__ */ new Map();
+var getIgnoreInteractionFromNonce = (nonce) => ignoreInteractionNonces.get(nonce);
+var INTERACTION_TYPE = BdApi.Webpack.getByKeys("MESSAGE_COMPONENT", "MODAL_SUBMIT", { searchExports: true });
+var INTERACTIONS_URL = "/interactions";
+var prebanButtonCustomId = (channelId) => `vc:${channelId}:preban`;
+var DADSCORD_VC_BOT_ID = "1246440874955771904";
+var snowflakeModule = BdApi.Webpack.getByKeys("fromTimestamp", "extractTimestamp", { searchExports: true });
+var voiceControllers = /* @__PURE__ */ new Map();
+var getVoiceController = (channelId) => voiceControllers.get(channelId);
+var newVoiceController = (m) => {
+  logger.log("new voice controller for message", m);
+  const v = new VoiceController(m);
+  voiceControllers.set(m.channel_id, v);
+  return v;
+};
+var VoiceController = class {
+  constructor(message) {
+    this.message = message;
+  }
+  prebanButtonInteraction(userId) {
+    const nonce = snowflakeModule.fromTimestamp(Date.now());
+    ignoreInteractionNonces.set(nonce, (interaction) => {
+      ignoreInteractionNonces.delete(nonce);
+      this.prebanModalInteraction.apply(this, [interaction, userId]);
+    });
+    return HTTP_default.post({
+      url: INTERACTIONS_URL,
+      body: {
+        type: INTERACTION_TYPE.MESSAGE_COMPONENT,
+        nonce,
+        guild_id: DADSCORD_GUILD_ID,
+        channel_id: this.message.channel_id,
+        message_flags: this.message.flags,
+        message_id: this.message.id,
+        application_id: DADSCORD_VC_BOT_ID,
+        session_id: AuthenticationStore_default.getSessionId(),
+        data: {
+          component_type: 2,
+          custom_id: prebanButtonCustomId(this.message.channel_id)
+        }
+      },
+      timeout: 3e3
+    });
+  }
+  async prebanModalInteraction(interaction, userId) {
+    const textInputCustomId = interaction.components?.[0]?.components?.[0]?.customId;
+    return HTTP_default.post({
+      url: INTERACTIONS_URL,
+      body: {
+        type: INTERACTION_TYPE.MODAL_SUBMIT,
+        application_id: DADSCORD_VC_BOT_ID,
+        channel_id: this.message.channel_id,
+        guild_id: DADSCORD_GUILD_ID,
+        data: {
+          id: interaction.id,
+          custom_id: interaction.customId,
+          components: [
+            {
+              type: 1,
+              components: [
+                {
+                  type: 4,
+                  custom_id: textInputCustomId,
+                  value: `${userId}`
+                }
+              ]
+            }
+          ],
+          attachments: void 0
+        },
+        session_id: AuthenticationStore_default.getSessionId(),
+        nonce: snowflakeModule.fromTimestamp(Date.now())
+      },
+      rejectWithError: false,
+      timeout: 3e3
+    });
+  }
+  async ban(userId) {
+    await this.prebanButtonInteraction(userId);
+  }
+};
+
+// plugins/DadscordCustomVCs/events/messageCreate.ts
+var onMessageCreate = (e) => {
+  if (e.guildId !== DADSCORD_GUILD_ID && e.guildId !== void 0) return;
+  if (!VoiceStateStore_default.isInChannel(e.channelId)) return;
+  const channel = ChannelStore_default.getChannel(e.channelId);
+  const authorId = e.message.author.id;
+  const weOwnVC = ownsVoiceChat(
+    UserStore_default.getCurrentUser().id,
+    channel.permissionOverwrites_
+  );
+  if (!weOwnVC) {
+    return;
+  }
+  logger.log("got message with contents", e.message.content);
+  if (e.message.author.bot && authorId === DADSCORD_VC_BOT_ID && e.message.components[1] !== void 0 && e.message.components[1]?.components[0]?.content?.includes("VC Controller")) {
+    handleSettingBotControllerMessage(e);
+    return;
+  }
+};
+function handleSettingBotControllerMessage(e) {
+  if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.NEW_VOICE_CONTROLLER) === NotificationEvents.NEW_VOICE_CONTROLLER) {
+    BdApi.UI.showToast("New Voice Controller", { type: "success" });
+  }
+  newVoiceController(e.message);
+}
+
+// plugins/DadscordCustomVCs/patches/PatchInteractionModalCreate.ts
+function PatchInteractionModalCreate(data) {
+  if (data.type !== "INTERACTION_MODAL_CREATE") {
+    return;
+  }
+  const cb = getIgnoreInteractionFromNonce(data.nonce);
+  if (cb) {
+    cb(data);
+    return true;
+  }
+}
 
 // lib/components/index.ts
 var React = BdApi.React;
 var ReactDom = BdApi.ReactDOM || /* @__PURE__ */ BdApi.Webpack.getByKeys("createRoot");
+
+// plugins/DadscordCustomVCs/patches/PatchUserContext.tsx
+var { Item } = BdApi.ContextMenu;
+function PatchUserContext() {
+  logger.log("Patched UserContext");
+  return BdApi.ContextMenu.patch("user-context", (res, props) => {
+    const isAutobanned = DadscordAutoBans.settings.autoBanUserIds.has(props.user.id);
+    res.props.children.push(
+      /* @__PURE__ */ React.createElement(
+        Item,
+        {
+          label: isAutobanned ? "Stop Autobanning" : "Autoban",
+          id: `dadscord-vc-autoban-${props.user.id}`,
+          action: () => {
+            logger.log(`${isAutobanned ? "Un autobanning" : "Autobanning"}`, props.user.id);
+            if (isAutobanned) {
+              if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.CONTEXT_MENU_REMOVED_FROM_AUTOBANS) === NotificationEvents.CONTEXT_MENU_REMOVED_FROM_AUTOBANS) {
+                BdApi.UI.showToast("Removed " + props.user.username + " from autobans.");
+              }
+              DadscordAutoBans.settings.autoBanUserIds.delete(props.user.id);
+            } else {
+              if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.CONTEXT_MENU_ADDED_TO_AUTOBANS) === NotificationEvents.CONTEXT_MENU_ADDED_TO_AUTOBANS) {
+                BdApi.UI.showToast("Added " + props.user.username + " to autobans.");
+              }
+              DadscordAutoBans.settings.autoBanUserIds.set(props.user.id, {
+                timestamp: /* @__PURE__ */ new Date(),
+                reason: null
+              });
+            }
+            saveSettings();
+          }
+        }
+      )
+    );
+  });
+}
 
 // lib/components/Flex.tsx
 var Flex_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("Child", "Justify");
@@ -110,32 +288,12 @@ var Flex_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("Child", "Justify");
 // lib/components/Timestamp.ts
 var Timestamp_default = BdApi.Webpack.getByStrings("timestampFormat", "timestamp", { searchExports: true });
 
-// lib/stores/UserStore.ts
-var UserStore_default = /* @__PURE__ */ BdApi.Webpack.getStore("UserStore");
-
-// plugins/DadscordCustomVCs/modal/AutoBanModal.tsx
+// plugins/DadscordCustomVCs/components/FilteredUsersList.tsx
 var { Text, SettingItem, TextInput, Button } = BdApi.Components;
-function AutobannedUser({
-  timestamp,
-  userId,
-  reason,
-  onRemoveUser
-}) {
-  const user = UserStore_default.getUser(userId);
-  const [reasonState, setReason] = React.useState(reason);
-  React.useEffect(() => {
-    DadscordAutoBans.settings.autoBanUserIds.set(userId, {
-      timestamp,
-      reason: reasonState
-    });
-  }, [reasonState]);
-  return /* @__PURE__ */ React.createElement("li", { style: {
-    padding: "12px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-    maxWidth: "500px"
-  } }, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement(
+function FilteredUser({ id, context, removeUser }) {
+  const user = UserStore_default.getUser(id);
+  const [reason, setReason] = React.useState(context.reason);
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement(
     "img",
     {
       src: user?.id ? `https://cdn.discordapp.com/avatars/${user?.id}/${user?.avatar}` : "https://cdn.discordapp.com/embed/avatars/0.png",
@@ -143,16 +301,16 @@ function AutobannedUser({
       width: "40px",
       style: { borderRadius: "50%" }
     }
-  ), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "h4", strong: true }, user?.username ?? "Unknown Username"), /* @__PURE__ */ React.createElement(Timestamp_default, { timestamp }))), /* @__PURE__ */ React.createElement(SettingItem, { id: `reason-${user?.id}`, name: "Reason", note: "" }, /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "h4", strong: true }, user?.username ?? "Unknown Username", " ", !!user?.globalName && `(${user?.globalName})`), /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL }, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "span" }, id), /* @__PURE__ */ React.createElement(Timestamp_default, { timestamp: context.timestamp })))), /* @__PURE__ */ React.createElement(SettingItem, { id: `reason-${user?.id}`, name: "Reason", note: "" }, /* @__PURE__ */ React.createElement(
     TextInput,
     {
       onChange: (e) => setReason(e),
-      value: reasonState ?? "",
+      value: reason ?? "",
       placeholder: "Enter a reason..."
     }
-  )), /* @__PURE__ */ React.createElement(Button, { onClick: () => onRemoveUser(userId), color: Button.Colors.RED, style: { marginTop: "8px" } }, "Remove User"));
+  )), /* @__PURE__ */ React.createElement(Button, { onClick: () => removeUser(id), color: Button.Colors.RED, style: { marginTop: "8px" } }, "Remove User"));
 }
-function AutoBanModal() {
+function FilteredUsersList() {
   const [autoBanUserIds, setAutoBanUserIds] = React.useState(new Map(DadscordAutoBans.settings.autoBanUserIds));
   const [newUserId, setNewUserId] = React.useState("");
   const [newReason, setNewReason] = React.useState("");
@@ -166,12 +324,14 @@ function AutoBanModal() {
     updatedUserIds.set(userId, newUser);
     setAutoBanUserIds(updatedUserIds);
     DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
+    saveSettings();
   };
   const removeUser = (userId) => {
     const updatedUserIds = new Map(autoBanUserIds);
     updatedUserIds.delete(userId);
     setAutoBanUserIds(updatedUserIds);
     DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
+    saveSettings();
   };
   return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: {
     display: "flex",
@@ -202,19 +362,17 @@ function AutoBanModal() {
       style: { padding: "10px" }
     },
     "Add User"
-  )), /* @__PURE__ */ React.createElement("ul", { style: { display: "flex", flexDirection: "column", gap: "10px" } }, Array.from(autoBanUserIds.entries()).map(([key, value]) => /* @__PURE__ */ React.createElement(
-    AutobannedUser,
+  )), /* @__PURE__ */ React.createElement("ul", null, [...autoBanUserIds.entries()].sort(([, contextA], [, contextB]) => new Date(contextA.timestamp).getTime() - new Date(contextB.timestamp).getTime()).map(([userId, context]) => /* @__PURE__ */ React.createElement("li", { style: { marginBottom: "14px" }, key: userId }, /* @__PURE__ */ React.createElement(
+    FilteredUser,
     {
-      key,
-      userId: key,
-      timestamp: value.timestamp,
-      reason: value.reason,
-      onRemoveUser: removeUser
+      id: userId,
+      context,
+      removeUser
     }
-  ))));
+  )))));
 }
 
-// plugins/DadscordCustomVCs/modal/NameFilteringModal.tsx
+// plugins/DadscordCustomVCs/components/NameFiltering.tsx
 var { Text: Text2, TextInput: TextInput2, Button: Button2 } = BdApi.Components;
 function NameFilterItem({
   filter,
@@ -228,7 +386,7 @@ function NameFilterItem({
     maxWidth: "500px"
   } }, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text2, { size: Text2.Sizes.SIZE_16, tag: "h4", strong: true }, filter))), /* @__PURE__ */ React.createElement(Button2, { onClick: () => onRemoveFilter(filter), color: Button2.Colors.RED, style: { marginTop: "8px" } }, "Remove Filter"));
 }
-function NameFilterModal() {
+function NameFiltering() {
   const [nameFilters, setNameFilters] = React.useState(new Set(DadscordAutoBans.settings.nameFiltering));
   const [newFilter, setNewFilter] = React.useState("");
   const addFilter = (filter) => {
@@ -237,12 +395,14 @@ function NameFilterModal() {
     updatedFilters.add(filter);
     setNameFilters(updatedFilters);
     DadscordAutoBans.settings.nameFiltering = updatedFilters;
+    saveSettings();
   };
   const removeFilter = (filter) => {
     const updatedFilters = new Set(nameFilters);
     updatedFilters.delete(filter);
     setNameFilters(updatedFilters);
     DadscordAutoBans.settings.nameFiltering = updatedFilters;
+    saveSettings();
   };
   return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: {
     display: "flex",
@@ -276,219 +436,27 @@ function NameFilterModal() {
   ))));
 }
 
-// plugins/DadscordCustomVCs/modal/SharedCallOwnershipModal.tsx
-var { Text: Text3, TextInput: TextInput3, Button: Button3 } = BdApi.Components;
-function OwnershipItem({
-  userId,
-  commands,
-  onRemoveOwnership,
-  onChangePermissions
-}) {
-  const user = UserStore_default.getUser(userId);
-  const handleCheckboxChange = (command) => {
-    onChangePermissions(userId, commands.includes(command) ? commands.filter((c) => c !== command) : [...commands, command]);
-  };
-  return /* @__PURE__ */ React.createElement("li", { style: {
-    padding: "12px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-    maxWidth: "500px"
-  } }, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text3, { size: Text3.Sizes.SIZE_16, tag: "h4", strong: true }, user?.username ?? "Unknown Username"), /* @__PURE__ */ React.createElement("div", null, AllAllowedCommands.map((command) => /* @__PURE__ */ React.createElement("div", { key: command, style: { marginBottom: "4px" } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: "8px" } }, /* @__PURE__ */ React.createElement(
-    "input",
-    {
-      type: "checkbox",
-      checked: commands.includes(command),
-      onChange: () => handleCheckboxChange(command),
-      style: {
-        accentColor: "rgb(114, 137, 218)",
-        cursor: "pointer"
-      }
-    }
-  ), /* @__PURE__ */ React.createElement(Text3, { size: Text3.Sizes.SIZE_14, tag: "span" }, AllowedCommands[command]))))))), /* @__PURE__ */ React.createElement(Button3, { onClick: () => onRemoveOwnership(userId), color: Button3.Colors.RED, style: { marginTop: "8px" } }, "Remove Ownership"));
-}
-function SharedCallOwnershipModal() {
-  const [ownerships, setOwnerships] = React.useState(new Map(DadscordAutoBans.settings.persistantSharedCallOwnership));
-  const [newUserId, setNewUserId] = React.useState("");
-  const [selectedCommands, setSelectedCommands] = React.useState([]);
-  const addOwnership = (userId, commands) => {
-    if (!userId || commands.length === 0) return;
-    const updatedOwnerships = new Map(ownerships);
-    updatedOwnerships.set(userId, commands);
-    setOwnerships(updatedOwnerships);
-    DadscordAutoBans.settings.persistantSharedCallOwnership = updatedOwnerships;
-  };
-  const removeOwnership = (userId) => {
-    const updatedOwnerships = new Map(ownerships);
-    updatedOwnerships.delete(userId);
-    setOwnerships(updatedOwnerships);
-    DadscordAutoBans.settings.persistantSharedCallOwnership = updatedOwnerships;
-  };
-  const changePermissions = (userId, updatedCommands) => {
-    const updatedOwnerships = new Map(ownerships);
-    updatedOwnerships.set(userId, updatedCommands);
-    setOwnerships(updatedOwnerships);
-    DadscordAutoBans.settings.persistantSharedCallOwnership = updatedOwnerships;
-  };
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "15px",
-    padding: "20px",
-    maxWidth: "500px",
-    marginBottom: "20px"
-  } }, /* @__PURE__ */ React.createElement(Text3, { size: Text3.Sizes.SIZE_16, tag: "h3", strong: true }, "Add New Shared Ownership"), /* @__PURE__ */ React.createElement(
-    TextInput3,
-    {
-      value: newUserId,
-      onChange: (e) => setNewUserId(e),
-      placeholder: "Enter User ID"
-    }
-  ), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text3, { size: Text3.Sizes.SIZE_14, tag: "p" }, "Select Commands"), /* @__PURE__ */ React.createElement(
-    "div",
-    {
-      style: {
-        display: "flex",
-        gap: "8px",
-        flexWrap: "wrap",
-        maxWidth: "100%"
-      }
-    },
-    AllAllowedCommands.map((command) => /* @__PURE__ */ React.createElement(
-      Button3,
-      {
-        key: command,
-        color: selectedCommands.includes(command) ? Button3.Colors.GREEN : Button3.Colors.RED,
-        onClick: () => {
-          setSelectedCommands(
-            (prev) => prev.includes(command) ? prev.filter((cmd) => cmd !== command) : [...prev, command]
-          );
-        },
-        style: {
-          flexShrink: 0,
-          minWidth: "120px"
-        }
-      },
-      AllowedCommands[command]
-    ))
-  )), /* @__PURE__ */ React.createElement(
-    Button3,
-    {
-      onClick: () => addOwnership(newUserId, selectedCommands),
-      color: Button3.Colors.GREEN,
-      style: { padding: "10px" }
-    },
-    "Add Ownership"
-  )), /* @__PURE__ */ React.createElement("ul", { style: { display: "flex", flexDirection: "column", gap: "10px" } }, Array.from(ownerships.entries()).map(([userId, commands]) => /* @__PURE__ */ React.createElement(
-    OwnershipItem,
-    {
-      key: userId,
-      userId,
-      commands,
-      onRemoveOwnership: removeOwnership,
-      onChangePermissions: changePermissions
-    }
-  ))));
-}
-
-// plugins/DadscordCustomVCs/modal/ModalRoot.tsx
-var { Button: Button4 } = BdApi.Components;
-function ModalRoot() {
-  const [selectedTab, setSelectedTab] = React.useState("autobans");
-  const PageMapping = {
-    "autobans": AutoBanModal,
-    "name": NameFilterModal,
-    "ownership": SharedCallOwnershipModal
-  };
-  const InnerPage = PageMapping[selectedTab];
-  const handleButtonClick = (tab) => {
-    setSelectedTab(tab);
-  };
-  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(
-    Flex_default,
-    {
-      direction: Flex_default.Direction.VERTICAL,
-      justify: Flex_default.Justify.BETWEEN
-    },
-    /* @__PURE__ */ React.createElement("ul", { style: { display: "flex", flexDirection: "row", justifyContent: "space-between" } }, /* @__PURE__ */ React.createElement("li", null, /* @__PURE__ */ React.createElement(
-      Button4,
-      {
-        color: selectedTab === "autobans" ? Button4.Colors.BRAND : Button4.Colors.TRANSPARENT,
-        onClick: () => handleButtonClick("autobans"),
-        style: {
-          padding: "8px 16px",
-          borderRadius: "8px",
-          transition: "all 0.3s ease",
-          fontWeight: selectedTab === "autobans" ? "bold" : "normal",
-          backgroundColor: selectedTab === "autobans" ? "#7289da" : "transparent",
-          color: selectedTab === "autobans" ? "white" : "#b9bbbe"
-        }
-      },
-      "Auto Bans"
-    )), /* @__PURE__ */ React.createElement("li", null, /* @__PURE__ */ React.createElement(
-      Button4,
-      {
-        color: selectedTab === "name" ? Button4.Colors.BRAND : Button4.Colors.TRANSPARENT,
-        onClick: () => handleButtonClick("name"),
-        style: {
-          padding: "8px 16px",
-          borderRadius: "8px",
-          transition: "all 0.3s ease",
-          fontWeight: selectedTab === "name" ? "bold" : "normal",
-          backgroundColor: selectedTab === "name" ? "#7289da" : "transparent",
-          color: selectedTab === "name" ? "white" : "#b9bbbe"
-        }
-      },
-      "Name Filtering"
-    )), /* @__PURE__ */ React.createElement("li", null, /* @__PURE__ */ React.createElement(
-      Button4,
-      {
-        color: selectedTab === "ownership" ? Button4.Colors.BRAND : Button4.Colors.TRANSPARENT,
-        onClick: () => handleButtonClick("ownership"),
-        style: {
-          padding: "8px 16px",
-          borderRadius: "8px",
-          transition: "all 0.3s ease",
-          fontWeight: selectedTab === "ownership" ? "bold" : "normal",
-          backgroundColor: selectedTab === "ownership" ? "#7289da" : "transparent",
-          color: selectedTab === "ownership" ? "white" : "#b9bbbe"
-        }
-      },
-      "Shared Call Ownership"
-    )))
-  ), /* @__PURE__ */ React.createElement(InnerPage, null));
-}
-
-// plugins/DadscordCustomVCs/modal/index.tsx
-function openManagementModal() {
-  BdApi.UI.showConfirmationModal(
-    "ace luvs u",
-    /* @__PURE__ */ React.createElement(ModalRoot, null),
-    {
-      cancelText: "",
-      confirmText: "Close",
-      danger: true
-    }
-  );
-}
-
-// plugins/DadscordCustomVCs/Settings.tsx
-var { Text: Text4, SwitchInput, Button: Button5, SettingItem: SettingItem2 } = BdApi.Components;
+// plugins/DadscordCustomVCs/components/Settings.tsx
+var { Text: Text3, SwitchInput, SettingItem: SettingItem2 } = BdApi.Components;
 function Switch(args) {
   return /* @__PURE__ */ React.createElement(SettingItem2, { inline: true, id: "kys-zere", note: args.note, name: args.title }, /* @__PURE__ */ React.createElement(SwitchInput, { ...args }));
 }
+function toTitleCase(str) {
+  return str.split("_").map(
+    (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+  ).join(" ");
+}
 function Settings() {
   const [settings, setSettings] = React.useState({
-    showVoiceOwnerIcon: DefaultSettings.showVoiceOwnerIcon,
-    autoClaimVoiceChat: DefaultSettings.autoClaimVoiceChat,
-    persistantSharedCallOwnership: DefaultSettings.persistantSharedCallOwnership,
-    autoBanUserIds: DefaultSettings.autoBanUserIds,
-    nameFiltering: DefaultSettings.nameFiltering,
-    showNotificationsFor: DefaultSettings.showNotificationsFor
+    showVoiceOwnerIcon: DadscordAutoBans.settings.showVoiceOwnerIcon,
+    autoClaimVoiceChat: DadscordAutoBans.settings.autoClaimVoiceChat,
+    autoBanUserIds: DadscordAutoBans.settings.autoBanUserIds,
+    nameFiltering: DadscordAutoBans.settings.nameFiltering,
+    showNotificationsFor: DadscordAutoBans.settings.showNotificationsFor
   });
   React.useEffect(() => {
     DadscordAutoBans.settings = settings;
-    BdApi.Data.save(config_default.name, "config", settings);
+    saveSettings();
   }, [settings]);
   const handleSwitchChange = (key) => (value) => {
     setSettings((prevSettings) => ({
@@ -496,36 +464,21 @@ function Settings() {
       [key]: value
     }));
   };
-  function toTitleCase(str) {
-    return str.split("_").map(
-      (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-    ).join(" ");
-  }
-  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text4, { style: { marginBottom: "15px" }, strong: true, size: Text4.Sizes.SIZE_20, tag: "h2" }, "NOTIFICATION SETTINGS"), Object.keys(NotificationEvents).filter((key) => isNaN(Number(key))).map((ne) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "NOTIFICATION SETTINGS"), Object.entries(NotificationEvents).map(([name, eventMask]) => /* @__PURE__ */ React.createElement(
     Switch,
     {
       id: "kys-zere",
-      key: ne,
-      title: toTitleCase(ne),
-      value: settings.showNotificationsFor.includes(NotificationEvents[ne]),
-      onChange: (e) => {
-        const updatedNotifications = [...settings.showNotificationsFor];
-        const notificationValue = NotificationEvents[ne];
-        if (e) {
-          updatedNotifications.push(notificationValue);
-        } else {
-          const idx = updatedNotifications.findIndex((item) => item === notificationValue);
-          if (idx !== -1) {
-            updatedNotifications.splice(idx, 1);
-          }
-        }
-        setSettings((prevSettings) => ({
-          ...prevSettings,
-          showNotificationsFor: updatedNotifications
+      key: name,
+      title: toTitleCase(name),
+      value: (settings.showNotificationsFor & eventMask) !== 0,
+      onChange: (enabled) => {
+        setSettings((previousSettings) => ({
+          ...previousSettings,
+          showNotificationsFor: enabled ? previousSettings.showNotificationsFor | eventMask : previousSettings.showNotificationsFor & ~eventMask
         }));
       }
     }
-  )), /* @__PURE__ */ React.createElement(Text4, { style: { marginBottom: "15px" }, strong: true, size: Text4.Sizes.SIZE_20, tag: "h2" }, "VOICE CHAT SETTINGS"), /* @__PURE__ */ React.createElement(
+  )), /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "VOICE CHAT SETTINGS"), /* @__PURE__ */ React.createElement(
     Switch,
     {
       title: "Autoclaim Voice Chat",
@@ -537,312 +490,19 @@ function Settings() {
   ), /* @__PURE__ */ React.createElement(
     Switch,
     {
-      title: "Show Voice Owner Icon",
-      note: "Show an icon next to who owns any custom voice chat.",
+      title: "Show Voice Authorized Icon",
+      note: "Show an icon next to who is authorized any custom voice chat.",
       id: "show-voice-owner",
-      value: settings.autoClaimVoiceChat,
+      value: settings.showVoiceOwnerIcon,
       onChange: handleSwitchChange("showVoiceOwnerIcon")
     }
-  ), /* @__PURE__ */ React.createElement(Text4, { style: { marginBottom: "15px" }, strong: true, size: Text4.Sizes.SIZE_20, tag: "h2" }, "OPEN MODALS"), /* @__PURE__ */ React.createElement(Button5, { onClick: openManagementModal }, "Open extended settings modal"));
-}
-
-// lib/modules/Dispatcher.ts
-var Dispatcher_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("dispatch", "subscribe", "register", { searchExports: true });
-
-// lib/stores/ChannelStore.ts
-var ChannelStore_default = BdApi.Webpack.getStore("ChannelStore");
-
-// lib/stores/VoiceStateStore.ts
-var VoiceStateStore_default = BdApi.Webpack.getByKeys("getVoiceStateForUser");
-
-// plugins/DadscordCustomVCs/voiceController.ts
-var DADSCORD_BOT_APPLICATION_ID = "1246440874955771904";
-var sendButtonReply = BdApi.Webpack.getByStrings(
-  "INTERACTIONS",
-  "unarchiveThreadIfNecessary",
-  { searchExports: true }
-);
-var voiceControllers = /* @__PURE__ */ new Map();
-var getVoiceController = (channelId) => voiceControllers.get(channelId);
-var newVoiceController = (m) => {
-  logger.log("new voice controller for message", m);
-  const v = new VoiceController(m);
-  voiceControllers.set(m.channel_id, v);
-  return v;
-};
-var VoiceController = class {
-  constructor(message) {
-    this.buttonsById = /* @__PURE__ */ new Map();
-    this.message = message;
-    for (const outterComponent of message.components) {
-      if (outterComponent.type !== 1) {
-        continue;
-      }
-      for (const button of outterComponent.components) {
-        const buttonIdSplit = button.custom_id.split(":");
-        this.buttonsById.set(
-          buttonIdSplit[2],
-          {
-            ...button,
-            parent: outterComponent
-          }
-        );
-      }
-    }
-  }
-  getComponentId(comp) {
-    return `${comp.parent.id},${comp.id}`;
-  }
-  async hide() {
-    const btn = this.buttonsById.get("hide");
-    const id = this.getComponentId(btn);
-    sendButtonReply({
-      applicationId: DADSCORD_BOT_APPLICATION_ID,
-      channelId: this.message.channel_id,
-      messageId: this.message.id,
-      messageFlags: this.message.flags,
-      componentType: 2,
-      componentId: id,
-      customId: btn.custom_id,
-      guildId: ChannelStore_default.getChannel(this.message.channel_id).guild_id,
-      localState: void 0
-    });
-  }
-  async unhide() {
-    const btn = this.buttonsById.get("reveal");
-    const id = this.getComponentId(btn);
-    sendButtonReply({
-      applicationId: DADSCORD_BOT_APPLICATION_ID,
-      channelId: this.message.channel_id,
-      messageId: this.message.id,
-      messageFlags: this.message.flags,
-      componentType: 2,
-      componentId: id,
-      customId: btn.custom_id,
-      guildId: ChannelStore_default.getChannel(this.message.channel_id).guild_id,
-      localState: void 0
-    });
-  }
-  async lock() {
-    const btn = this.buttonsById.get("lock");
-    const id = this.getComponentId(btn);
-    sendButtonReply({
-      applicationId: DADSCORD_BOT_APPLICATION_ID,
-      channelId: this.message.channel_id,
-      messageId: this.message.id,
-      messageFlags: this.message.flags,
-      componentType: 2,
-      componentId: id,
-      customId: btn.custom_id,
-      guildId: ChannelStore_default.getChannel(this.message.channel_id).guild_id,
-      localState: void 0
-    });
-  }
-  async unlock() {
-    const btn = this.buttonsById.get("unlock");
-    const id = this.getComponentId(btn);
-    sendButtonReply({
-      applicationId: DADSCORD_BOT_APPLICATION_ID,
-      channelId: this.message.channel_id,
-      messageId: this.message.id,
-      messageFlags: this.message.flags,
-      componentType: 2,
-      componentId: id,
-      customId: btn.custom_id,
-      guildId: ChannelStore_default.getChannel(this.message.channel_id).guild_id,
-      localState: void 0
-    });
-  }
-  async userSelectMenuBullshit(action, mention) {
-    logger.log(action, mention);
-    const match = mention.match(/(?:<@!?(\d+)>|(\d+))/);
-    logger.log(`${action} match`, match);
-    if (!match) return logger.warn("Invalid user mention");
-    const targetUserId = match[0];
-    logger.log(`${action} target user id`, targetUserId);
-    const btn = this.buttonsById.get(action);
-    logger.log(`${action} btn`, btn);
-    if (!btn) return;
-    const componentId = this.getComponentId(btn);
-    const gid = ChannelStore_default.getChannel(this.message.channel_id).guild_id;
-    const selectMenuPromise = new Promise((resolve) => {
-      const timeoutId = setTimeout(() => {
-        logger.log(`${action} select timeout`);
-        pendingBanSelects.delete(this.message.channel_id);
-        resolve(null);
-      }, 1e4);
-      pendingBanSelects.set(this.message.channel_id, { resolve, timeoutId });
-    });
-    sendButtonReply({
-      applicationId: DADSCORD_BOT_APPLICATION_ID,
-      channelId: this.message.channel_id,
-      messageId: this.message.id,
-      messageFlags: this.message.flags,
-      componentType: 2,
-      // button
-      componentId,
-      customId: btn.custom_id,
-      guildId: gid,
-      localState: void 0
-    });
-    logger.log(`${action} select menu message waiting`);
-    const selectMenuMessage = await selectMenuPromise;
-    logger.log("continuing", selectMenuMessage);
-    if (!selectMenuMessage) {
-      BdApi.UI.showToast(`Failed to get ${action} select menu`, { type: "error" });
-      logger.error(`${action} select menu message not found`);
-      return;
-    }
-    const selectMenu = selectMenuMessage.components?.[0]?.components?.[0];
-    if (!selectMenu) {
-      BdApi.UI.showToast(`No select menu component found for ${action}`, { type: "error" });
-      logger.error(`No select menu component found for ${action}`);
-      return;
-    }
-    logger.log(`${action} select menu`, selectMenu);
-    let userFound = false;
-    for (const opt of selectMenu.options) {
-      if (opt.value === targetUserId) {
-        userFound = true;
-        break;
-      }
-    }
-    if (!userFound) {
-      logger.log(`${action} not a valid user id for menu`, selectMenu);
-      return;
-    }
-    sendButtonReply({
-      applicationId: DADSCORD_BOT_APPLICATION_ID,
-      channelId: selectMenuMessage.channel_id,
-      messageId: selectMenuMessage.id,
-      messageFlags: selectMenuMessage.flags,
-      componentType: 3,
-      componentId: selectMenu.id,
-      customId: selectMenu.custom_id,
-      guildId: gid,
-      localState: {
-        type: 3,
-        values: [
-          targetUserId
-        ]
-      }
-    });
-    logger.log(`${action} submitted for`, targetUserId);
-  }
-  async ban(mention) {
-    return this.userSelectMenuBullshit("ban", mention);
-  }
-  async unban(mention) {
-    return this.userSelectMenuBullshit("unban", mention);
-  }
-  async kick(mention) {
-    return this.userSelectMenuBullshit("kick", mention);
-  }
-};
-
-// plugins/DadscordCustomVCs/events/messageCreate.ts
-var DADSCORD_VC_BOT_ID = "1246440874955771904";
-var pendingBanSelects = /* @__PURE__ */ new Map();
-var onMessageCreate = (e) => {
-  if (e.guildId !== DADSCORD_GUILD_ID && e.guildId !== void 0) return;
-  if (!VoiceStateStore_default.isInChannel(e.channelId)) return;
-  const channel = ChannelStore_default.getChannel(e.channelId);
-  const authorId = e.message.author.id;
-  const weOwnVC = ownsVoiceChat(
-    UserStore_default.getCurrentUser().id,
-    channel.permissionOverwrites_
-  );
-  if (!weOwnVC) return;
-  logger.log(`got message with contents`, e.message.content);
-  if (e.message.content.includes("Select a member")) {
-    logger.log(`Recieved select menu`, e.message);
-    const pending = pendingBanSelects.get(e.channelId);
-    clearTimeout(pending?.timeoutId);
-    pendingBanSelects.delete(e.channelId);
-    pending?.resolve(e.message);
-    return;
-  }
-  if (e.message.author.bot) {
-    if (authorId !== DADSCORD_VC_BOT_ID) return;
-    if (!e.message.content.includes("Controller for")) return;
-    handleSettingBotControllerMessage(e, channel);
-    return;
-  }
-  handleSharedOwnershipMessage(e, channel);
-};
-function handleSettingBotControllerMessage(e, _channel) {
-  BdApi.UI.showToast("New Voice Controller", { type: "success" });
-  newVoiceController(e.message);
-  return;
-}
-function handleSharedOwnershipMessage(e, _channel) {
-  const voiceController = getVoiceController(e.message.channel_id);
-  if (!voiceController) {
-    BdApi.UI.showToast("No voice controller found", { type: "error" });
-    return;
-  }
-  const splitCommand = e.message.content.split(" ");
-  const commandBase = splitCommand[0];
-  const commandArgs = splitCommand.splice(1, splitCommand.length);
-  const userPermissions = DadscordAutoBans.settings.persistantSharedCallOwnership.get(e.message.author.id);
-  switch (commandBase) {
-    case ".ban":
-    case ".b":
-    case "!voice-ban": {
-      if (!userPermissions?.includes(0 /* BAN */)) return;
-      void voiceController.ban(commandArgs[0]);
-      break;
-    }
-    case ".kick":
-    case "!voice-kick": {
-      if (!userPermissions?.includes(2 /* KICK */)) return;
-      void voiceController.kick(commandArgs[0]);
-      break;
-    }
-    case ".unban":
-    case ".unb":
-    case "!voice-unban": {
-      if (!userPermissions?.includes(1 /* UNBAN */)) return;
-      void voiceController.unban(commandArgs[0]);
-      break;
-    }
-    case ".lock":
-    case ".l":
-    case "!voice-lock": {
-      if (!userPermissions?.includes(3 /* LOCK */)) return;
-      void voiceController.lock();
-      break;
-    }
-    case ".unlock":
-    case ".ul":
-    case "!voice-unlock": {
-      if (!userPermissions?.includes(4 /* UNLOCK */)) return;
-      void voiceController.unlock();
-      break;
-    }
-    case ".hide":
-    case ".h":
-    case "!voice-hide": {
-      if (!userPermissions?.includes(5 /* HIDE */)) return;
-      void voiceController.hide();
-      break;
-    }
-    case ".unhide":
-    case ".unh":
-    case "!voice-unhide":
-    case "!voice-show": {
-      if (!userPermissions?.includes(5 /* HIDE */)) return;
-      void voiceController.unhide();
-      break;
-    }
-  }
-  return;
+  ), /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "USER FILTERING"), /* @__PURE__ */ React.createElement(NameFiltering, null), /* @__PURE__ */ React.createElement(FilteredUsersList, null));
 }
 
 // lib/stores/GuildMemberStore.ts
 var GuildMemberStore_default = BdApi.Webpack.getStore("GuildMemberStore");
 
-// plugins/DadscordCustomVCs/messageWrapper.ts
+// plugins/DadscordCustomVCs/events/voiceStateUpdate.ts
 var MessageUtils = BdApi.Webpack.getByKeys("sendMessage");
 var claimVoiceChannel = (id) => MessageUtils.sendMessage(
   id,
@@ -850,8 +510,6 @@ var claimVoiceChannel = (id) => MessageUtils.sendMessage(
   true,
   {}
 );
-
-// plugins/DadscordCustomVCs/events/voiceStateUpdate.ts
 function onVoiceStateUpdate(event) {
   if (event.type !== "VOICE_STATE_UPDATES") return;
   for (const voiceState of event.voiceStates) {
@@ -870,7 +528,7 @@ function handleVoiceStateUpdate(vs) {
     if (!ownsVoiceChat(vs.userId, oldChannel.permissionOverwrites_)) return;
     logger.log("claiming voice channel", vs.oldChannelId, oldChannel.name, "from user", vs.userId);
     claimVoiceChannel(vs.oldChannelId);
-    if (DadscordAutoBans.settings.showNotificationsFor.includes(0 /* VOICE_AUTOCLAIM */)) {
+    if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.VOICE_AUTOCLAIM) === NotificationEvents.VOICE_AUTOCLAIM) {
       BdApi.UI.showToast("Automatically claimed voice chat.", { type: "success" });
     }
   }
@@ -878,6 +536,7 @@ function handleVoiceStateUpdate(vs) {
     if (!VoiceStateStore_default.isInChannel(vs.channelId)) return;
     const channel = ChannelStore_default.getChannel(vs.channelId);
     if (!ownsVoiceChat(ourId, channel?.permissionOverwrites_)) return;
+    if (ownsVoiceChat(vs.userId, channel?.permissionOverwrites_)) return;
     const isAutobannedFromUserId = DadscordAutoBans.settings.autoBanUserIds.has(vs.userId);
     let isFilteredName = false;
     const user = UserStore_default.getUser(vs.userId);
@@ -923,144 +582,56 @@ function handleVoiceStateUpdate(vs) {
     if (!isFilteredName && !isAutobannedFromUserId) return;
     const vc = getVoiceController(vs.channelId);
     if (!vc) {
-      if (DadscordAutoBans.settings.showNotificationsFor.includes(2 /* FAILED_TO_FIND_VOICE_CONTROLLER */)) {
+      if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) === NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) {
         BdApi.UI.showToast("Failed to find voice controller to autoban.", { type: "error" });
       }
       return;
     }
     vc.ban(vs.userId);
-    if (isFilteredName && DadscordAutoBans.settings.showNotificationsFor.includes(3 /* AUTOBAN_NAME_FILTERING_SUCCESS */)) {
+    if (isFilteredName && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) === NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) {
       BdApi.UI.showToast(`Autobanned ${user.username} due to name`, { type: "success" });
       return;
     }
-    if (isAutobannedFromUserId && DadscordAutoBans.settings.showNotificationsFor.includes(4 /* AUTOBAN_ID_BLACKLIST_SUCCESS */)) {
+    if (isAutobannedFromUserId && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) === NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) {
       BdApi.UI.showToast(`Autobanned ${user.username} due to user id`, { type: "success" });
     }
   }
 }
 
-// plugins/DadscordCustomVCs/patches/patchUserContext.tsx
-var { Item } = BdApi.ContextMenu;
-function PatchUserContext() {
-  logger.log("Patched UserContext");
-  return BdApi.ContextMenu.patch("user-context", (res, props) => {
-    const isAutobanned = DadscordAutoBans.settings.autoBanUserIds.has(props.user.id);
-    const isSharedOwnership = DadscordAutoBans.settings.persistantSharedCallOwnership.has(props.user.id);
-    res.props.children.push(
-      /* @__PURE__ */ React.createElement(Item, { label: "Custom VC Utils", id: `dadscord-vc-${props.user.id}` }, /* @__PURE__ */ React.createElement(
-        Item,
-        {
-          label: isAutobanned ? "Stop Autobanning" : "Autoban",
-          id: `dadscord-vc-autoban-${props.user.id}`,
-          action: () => {
-            logger.log(`${isAutobanned ? "Un autobanning" : "Autobanning"}`, props.user.id);
-            if (isAutobanned) {
-              if (DadscordAutoBans.settings.showNotificationsFor.includes(6 /* CONTEXT_MENU_REMOVED_FROM_AUTOBANS */)) {
-                BdApi.UI.showToast("Removed " + props.user.username + " from autobans.");
-              }
-              DadscordAutoBans.settings.autoBanUserIds.delete(props.user.id);
-            } else {
-              if (DadscordAutoBans.settings.showNotificationsFor.includes(5 /* CONTEXT_MENU_ADDED_TO_AUTOBANS */)) {
-                BdApi.UI.showToast("Added " + props.user.username + " to autobans.");
-              }
-              DadscordAutoBans.settings.autoBanUserIds.set(props.user.id, {
-                timestamp: /* @__PURE__ */ new Date(),
-                reason: null
-              });
-            }
-          }
-        }
-      ), /* @__PURE__ */ React.createElement(
-        Item,
-        {
-          label: isSharedOwnership ? "Remove shared ownership" : "Add shared ownership",
-          id: `dadscord-vc-sharedownership-${props.user.id}`,
-          action: () => {
-            logger.log(`${isSharedOwnership ? "Removing" : "Giving"} shared call ownership to`, props.user.id);
-            if (isAutobanned) {
-              if (DadscordAutoBans.settings.showNotificationsFor.includes(8 /* CONTEXT_MENU_REMOVE_FULL_SHARED_OWNERSHIP */)) {
-                BdApi.UI.showToast("REmoved " + props.user.username + "'s shared call ownership.");
-              }
-              DadscordAutoBans.settings.persistantSharedCallOwnership.delete(props.user.id);
-            } else {
-              if (DadscordAutoBans.settings.showNotificationsFor.includes(7 /* CONTEXT_MENU_GIVE_FULL_SHARED_OWNERSHIP */)) {
-                BdApi.UI.showToast("Gave " + props.user.username + " full shared call ownership.");
-              }
-              DadscordAutoBans.settings.persistantSharedCallOwnership.set(props.user.id, AllAllowedCommands);
-            }
-          }
-        }
-      ), /* @__PURE__ */ React.createElement(
-        Item,
-        {
-          label: "Open Detailed Management Modal",
-          id: `dadscord-vc-management-${props.user.id}`,
-          action: () => {
-            openManagementModal();
-          }
-        }
-      ))
-    );
-  });
-}
-
 // plugins/DadscordCustomVCs/index.ts
 var DADSCORD_GUILD_ID = "319560327719026709";
-var DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 3146752n;
+var DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
 var ownsVoiceChat = (userId, permissionOverwrites) => permissionOverwrites?.[userId]?.allow === DADSCORD_OWNERSHIP_PERMISSION_BITFIELD;
-var NotificationEvents = /* @__PURE__ */ ((NotificationEvents2) => {
-  NotificationEvents2[NotificationEvents2["VOICE_AUTOCLAIM"] = 0] = "VOICE_AUTOCLAIM";
-  NotificationEvents2[NotificationEvents2["NEW_VOICE_CONTROLLER"] = 1] = "NEW_VOICE_CONTROLLER";
-  NotificationEvents2[NotificationEvents2["FAILED_TO_FIND_VOICE_CONTROLLER"] = 2] = "FAILED_TO_FIND_VOICE_CONTROLLER";
-  NotificationEvents2[NotificationEvents2["AUTOBAN_NAME_FILTERING_SUCCESS"] = 3] = "AUTOBAN_NAME_FILTERING_SUCCESS";
-  NotificationEvents2[NotificationEvents2["AUTOBAN_ID_BLACKLIST_SUCCESS"] = 4] = "AUTOBAN_ID_BLACKLIST_SUCCESS";
-  NotificationEvents2[NotificationEvents2["CONTEXT_MENU_ADDED_TO_AUTOBANS"] = 5] = "CONTEXT_MENU_ADDED_TO_AUTOBANS";
-  NotificationEvents2[NotificationEvents2["CONTEXT_MENU_REMOVED_FROM_AUTOBANS"] = 6] = "CONTEXT_MENU_REMOVED_FROM_AUTOBANS";
-  NotificationEvents2[NotificationEvents2["CONTEXT_MENU_GIVE_FULL_SHARED_OWNERSHIP"] = 7] = "CONTEXT_MENU_GIVE_FULL_SHARED_OWNERSHIP";
-  NotificationEvents2[NotificationEvents2["CONTEXT_MENU_REMOVE_FULL_SHARED_OWNERSHIP"] = 8] = "CONTEXT_MENU_REMOVE_FULL_SHARED_OWNERSHIP";
-  return NotificationEvents2;
-})(NotificationEvents || {});
-var AllowedCommands = /* @__PURE__ */ ((AllowedCommands3) => {
-  AllowedCommands3[AllowedCommands3["BAN"] = 0] = "BAN";
-  AllowedCommands3[AllowedCommands3["UNBAN"] = 1] = "UNBAN";
-  AllowedCommands3[AllowedCommands3["KICK"] = 2] = "KICK";
-  AllowedCommands3[AllowedCommands3["LOCK"] = 3] = "LOCK";
-  AllowedCommands3[AllowedCommands3["UNLOCK"] = 4] = "UNLOCK";
-  AllowedCommands3[AllowedCommands3["HIDE"] = 5] = "HIDE";
-  AllowedCommands3[AllowedCommands3["REVEAL"] = 6] = "REVEAL";
-  return AllowedCommands3;
-})(AllowedCommands || {});
-var AllAllowedCommands = [
-  0 /* BAN */,
-  1 /* UNBAN */,
-  2 /* KICK */,
-  3 /* LOCK */,
-  4 /* UNLOCK */,
-  5 /* HIDE */,
-  6 /* REVEAL */
-];
-var DefaultSettings = {
+var NotificationEvents = {
+  VOICE_AUTOCLAIM: 1 << 1,
+  NEW_VOICE_CONTROLLER: 1 << 2,
+  FAILED_TO_FIND_VOICE_CONTROLLER: 1 << 3,
+  AUTOBAN_NAME_FILTERING_SUCCESS: 1 << 4,
+  AUTOBAN_ID_BLACKLIST_SUCCESS: 1 << 5,
+  CONTEXT_MENU_ADDED_TO_AUTOBANS: 1 << 6,
+  CONTEXT_MENU_REMOVED_FROM_AUTOBANS: 1 << 7
+};
+var DefaultSettings2 = {
   showVoiceOwnerIcon: true,
   autoClaimVoiceChat: true,
-  persistantSharedCallOwnership: /* @__PURE__ */ new Map(),
   autoBanUserIds: /* @__PURE__ */ new Map(),
   // regex based name filtering
   // /thing/ = regex
   // thing = string contains
   nameFiltering: /* @__PURE__ */ new Set(),
   // list of places to show notifications for
-  showNotificationsFor: []
+  showNotificationsFor: 254
 };
 var logger = new Logger(config_default);
 var DadscordAutoBans = class _DadscordAutoBans {
   static {
-    this.settings = DefaultSettings;
+    this.settings = DefaultSettings2;
   }
   start() {
     logger.log("loading settings");
     const loadedSettings = BdApi.Data.load(config_default.name, "settings") ?? {};
     _DadscordAutoBans.settings = {
-      ...DefaultSettings,
+      ...DefaultSettings2,
       ...loadedSettings,
       autoBanUserIds: new Map(
         Object.entries(loadedSettings.autoBanUserIds ?? {}).map(
@@ -1070,28 +641,31 @@ var DadscordAutoBans = class _DadscordAutoBans {
           ]
         )
       ),
-      persistantSharedCallOwnership: new Map(
-        Object.entries(loadedSettings.persistantSharedCallOwnership ?? {})
-      ),
       nameFiltering: new Set(loadedSettings.nameFiltering ?? [])
     };
+    _DadscordAutoBans.settings.autoBanUserIds.set("1462469900764446905", { reason: "", timestamp: /* @__PURE__ */ new Date(0) });
+    _DadscordAutoBans.settings.autoBanUserIds.set("1418532324886183946", { reason: "", timestamp: /* @__PURE__ */ new Date(0) });
     _DadscordAutoBans.userContextCancel = PatchUserContext();
+    Dispatcher_default._interceptors.push(PatchInteractionModalCreate);
     Dispatcher_default.subscribe("MESSAGE_CREATE", onMessageCreate);
     Dispatcher_default.subscribe("VOICE_STATE_UPDATES", onVoiceStateUpdate);
   }
   stop() {
     logger.log("saving settings");
-    BdApi.Data.save(config_default.name, "settings", {
-      ..._DadscordAutoBans.settings,
-      autoBanUserIds: Object.fromEntries(_DadscordAutoBans.settings.autoBanUserIds),
-      persistantSharedCallOwnership: Object.fromEntries(_DadscordAutoBans.settings.persistantSharedCallOwnership),
-      nameFiltering: [..._DadscordAutoBans.settings.nameFiltering]
-    });
+    saveSettings();
     _DadscordAutoBans.userContextCancel();
+    Dispatcher_default._interceptors.splice(Dispatcher_default._interceptors.indexOf(PatchInteractionModalCreate), 1);
     Dispatcher_default.unsubscribe("MESSAGE_CREATE", onMessageCreate);
     Dispatcher_default.unsubscribe("VOICE_STATE_UPDATES", onVoiceStateUpdate);
   }
   getSettingsPanel() {
     return Settings;
   }
+};
+var saveSettings = () => {
+  BdApi.Data.save(config_default.name, "settings", {
+    ...DadscordAutoBans.settings,
+    autoBanUserIds: Object.fromEntries(DadscordAutoBans.settings.autoBanUserIds),
+    nameFiltering: [...DadscordAutoBans.settings.nameFiltering]
+  });
 };

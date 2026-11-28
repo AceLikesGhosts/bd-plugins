@@ -1,30 +1,24 @@
-import ChannelStore from '@lib/stores/ChannelStore';
-import { Component, Message, MessageComponent } from '@lib/stores/MessageStore';
-import { logger } from '.';
-import { pendingBanSelects } from './events/messageCreate';
+import HTTP from '@lib/modules/HTTP';
+import AuthenticationStore from '@lib/stores/AuthenticationStore';
+import { Message } from '@lib/stores/MessageStore';
+import { DADSCORD_GUILD_ID, logger } from '.';
 
-const DADSCORD_BOT_APPLICATION_ID = '1246440874955771904';
+const ignoreInteractionNonces: Map<number, (interaction: any) => any> = new Map();
+export const getIgnoreInteractionFromNonce = (nonce: number) => ignoreInteractionNonces.get(nonce);
 
-const sendButtonReply = BdApi.Webpack.getByStrings(
-    'INTERACTIONS',
-    'unarchiveThreadIfNecessary',
-    { searchExports: true }
-) as (e: ButtonClickEvent) => Promise<any>;
+const INTERACTION_TYPE = BdApi.Webpack.getByKeys("MESSAGE_COMPONENT", "MODAL_SUBMIT", { searchExports: true }) as {
+    MESSAGE_COMPONENT: any;
+    MODAL_SUBMIT: any;
+};
 
-export interface ButtonClickEvent {
-    applicationId: string;
-    channelId: string;
-    componentId: string;
-    componentType: number;
-    customId: string;
-    guildId: string;
-    localState?: {
-        type: number;
-        values: string[];
-    };
-    messageFlags: number;
-    messageId: string;
-}
+const INTERACTIONS_URL = "/interactions";
+const prebanButtonCustomId = (channelId: string) => `vc:${ channelId }:preban`;
+
+export const DADSCORD_VC_BOT_ID = '1246440874955771904';
+
+const snowflakeModule = BdApi.Webpack.getByKeys("fromTimestamp", "extractTimestamp", { searchExports: true }) as {
+    fromTimestamp(date: number): any;
+};
 
 const voiceControllers = new Map<string, VoiceController>();
 export const getVoiceController = (channelId: string) => voiceControllers.get(channelId);
@@ -36,211 +30,76 @@ export const newVoiceController = (m: Message) => {
 };
 
 export class VoiceController {
-    private buttonsById = new Map<string, Component & { parent: MessageComponent; }>();
-    private message: Message;
-
-
+    private readonly message: Message;
     public constructor(message: Message) {
         this.message = message;
-
-        for(const outterComponent of message.components) {
-            // button group
-            if(outterComponent.type !== 1) {
-                continue;
-            }
-
-            for(const button of outterComponent.components) {
-                // thank you dadscord!
-                // all customIds are in the format of:
-                // vc:CHANNEL_ID:TYPE
-                // i.e.: vc:12345:ban
-                const buttonIdSplit = button.custom_id.split(':');
-                this.buttonsById.set(
-                    buttonIdSplit[2],
-                    {
-                        ...button,
-                        parent: outterComponent
-                    }
-                );
-            }
-        }
     }
 
-    private getComponentId(comp: Component & { parent: MessageComponent; }) {
-        return `${ comp.parent.id },${ comp.id }`;
-    }
-
-    public async hide() {
-        const btn = this.buttonsById.get('hide');
-        const id = this.getComponentId(btn as any);
-
-        sendButtonReply({
-            applicationId: DADSCORD_BOT_APPLICATION_ID,
-            channelId: this.message.channel_id,
-            messageId: this.message.id,
-            messageFlags: this.message.flags,
-            componentType: 2,
-            componentId: id,
-            customId: btn!.custom_id,
-            guildId: ChannelStore.getChannel(this.message.channel_id).guild_id,
-            localState: undefined,
-        });
-    }
-
-    public async unhide() {
-        const btn = this.buttonsById.get('reveal');
-        const id = this.getComponentId(btn as any);
-
-        sendButtonReply({
-            applicationId: DADSCORD_BOT_APPLICATION_ID,
-            channelId: this.message.channel_id,
-            messageId: this.message.id,
-            messageFlags: this.message.flags,
-            componentType: 2,
-            componentId: id,
-            customId: btn!.custom_id,
-            guildId: ChannelStore.getChannel(this.message.channel_id).guild_id,
-            localState: undefined,
-        });
-    }
-
-    public async lock() {
-        const btn = this.buttonsById.get('lock');
-        const id = this.getComponentId(btn as any);
-
-        sendButtonReply({
-            applicationId: DADSCORD_BOT_APPLICATION_ID,
-            channelId: this.message.channel_id,
-            messageId: this.message.id,
-            messageFlags: this.message.flags,
-            componentType: 2,
-            componentId: id,
-            customId: btn!.custom_id,
-            guildId: ChannelStore.getChannel(this.message.channel_id).guild_id,
-            localState: undefined,
-        });
-    }
-
-    public async unlock() {
-        const btn = this.buttonsById.get('unlock');
-        const id = this.getComponentId(btn as any);
-
-        sendButtonReply({
-            applicationId: DADSCORD_BOT_APPLICATION_ID,
-            channelId: this.message.channel_id,
-            messageId: this.message.id,
-            messageFlags: this.message.flags,
-            componentType: 2,
-            componentId: id,
-            customId: btn!.custom_id,
-            guildId: ChannelStore.getChannel(this.message.channel_id).guild_id,
-            localState: undefined,
-        });
-    }
-
-    private async userSelectMenuBullshit(action: 'ban' | 'kick' | 'unban', mention: string) {
-        logger.log(action, mention);
-
-        const match = mention.match(/(?:<@!?(\d+)>|(\d+))/);
-        logger.log(`${ action } match`, match);
-        if(!match) return logger.warn('Invalid user mention');
-        const targetUserId = match[0];
-        logger.log(`${ action } target user id`, targetUserId);
-
-        const btn = this.buttonsById.get(action);
-        logger.log(`${ action } btn`, btn);
-        if(!btn) return;
-
-        const componentId = this.getComponentId(btn as any);
-        const gid = ChannelStore.getChannel(this.message.channel_id).guild_id;
-
-        const selectMenuPromise = new Promise<any>((resolve) => {
-            const timeoutId = setTimeout(() => {
-                logger.log(`${ action } select timeout`);
-                pendingBanSelects.delete(this.message.channel_id);
-                resolve(null);
-            }, 10000); // 10s timeout
-
-            // @ts-expect-error bun
-            pendingBanSelects.set(this.message.channel_id, { resolve, timeoutId });
+    private prebanButtonInteraction(userId: string) {
+        const nonce = snowflakeModule.fromTimestamp(Date.now());
+        ignoreInteractionNonces.set(nonce, (interaction) => {
+            ignoreInteractionNonces.delete(nonce);
+            this.prebanModalInteraction.apply(this, [interaction, userId]);
         });
 
-        // 4️⃣ Click the respective action button (ban/kick/unban)
-        sendButtonReply({
-            applicationId: DADSCORD_BOT_APPLICATION_ID,
-            channelId: this.message.channel_id,
-            messageId: this.message.id,
-            messageFlags: this.message.flags,
-            componentType: 2, // button
-            componentId: componentId,
-            customId: btn.custom_id,
-            guildId: gid,
-            localState: undefined,
-        });
-
-        logger.log(`${ action } select menu message waiting`);
-
-        const selectMenuMessage = await selectMenuPromise;
-        logger.log('continuing', selectMenuMessage);
-        if(!selectMenuMessage) {
-            BdApi.UI.showToast(`Failed to get ${ action } select menu`, { type: 'error' });
-            logger.error(`${ action } select menu message not found`);
-            return;
-        }
-
-        const selectMenu = selectMenuMessage.components?.[0]?.components?.[0];
-        if(!selectMenu) {
-            BdApi.UI.showToast(`No select menu component found for ${ action }`, { type: 'error' });
-            logger.error(`No select menu component found for ${ action }`);
-            return;
-        }
-
-        logger.log(`${ action } select menu`, selectMenu);
-
-        let userFound = false;
-        for(const opt of selectMenu.options as { value: string; }[]) {
-            if(opt.value === targetUserId) {
-                userFound = true;
-                break;
-            }
-        }
-
-        if(!userFound) {
-            logger.log(`${ action } not a valid user id for menu`, selectMenu);
-            return;
-        }
-
-        sendButtonReply({
-            applicationId: DADSCORD_BOT_APPLICATION_ID,
-            channelId: selectMenuMessage.channel_id,
-            messageId: selectMenuMessage.id,
-            messageFlags: selectMenuMessage.flags,
-            componentType: 3,
-            componentId: selectMenu.id,
-            customId: selectMenu.custom_id,
-            guildId: gid,
-            localState: {
-                type: 3,
-                values: [
-                    targetUserId
-                ]
+        return HTTP.post({
+            url: INTERACTIONS_URL,
+            body: {
+                type: INTERACTION_TYPE.MESSAGE_COMPONENT,
+                nonce: nonce,
+                guild_id: DADSCORD_GUILD_ID,
+                channel_id: this.message.channel_id,
+                message_flags: this.message.flags,
+                message_id: this.message.id,
+                application_id: DADSCORD_VC_BOT_ID,
+                session_id: AuthenticationStore.getSessionId(),
+                data: {
+                    component_type: 2,
+                    custom_id: prebanButtonCustomId(this.message.channel_id),
+                }
             },
+            timeout: 3e3,
         });
-
-        logger.log(`${ action } submitted for`, targetUserId);
     }
 
-
-
-    public async ban(mention: string) {
-        return this.userSelectMenuBullshit('ban', mention);
+    private async prebanModalInteraction(interaction: any, userId: string) {
+        const textInputCustomId = interaction.components?.[0]?.components?.[0]?.customId;
+        return HTTP.post({
+            url: INTERACTIONS_URL,
+            body: {
+                type: INTERACTION_TYPE.MODAL_SUBMIT,
+                application_id: DADSCORD_VC_BOT_ID,
+                channel_id: this.message.channel_id,
+                guild_id: DADSCORD_GUILD_ID,
+                data: {
+                    id: interaction.id,
+                    custom_id: interaction.customId,
+                    components: [
+                        {
+                            type: 1,
+                            components: [
+                                {
+                                    type: 4,
+                                    custom_id: textInputCustomId,
+                                    value: `${ userId }`
+                                }
+                            ]
+                        }
+                    ],
+                    attachments: void 0,
+                },
+                session_id: AuthenticationStore.getSessionId(),
+                nonce: snowflakeModule.fromTimestamp(Date.now()),
+            },
+            rejectWithError: !1,
+            timeout: 3e3,
+        });
     }
 
-    public async unban(mention: string) {
-        return this.userSelectMenuBullshit('unban', mention);
-    }
-
-    public async kick(mention: string) {
-        return this.userSelectMenuBullshit('kick', mention);
+    public async ban(userId: string) {
+        await this.prebanButtonInteraction(userId);
     }
 }
+
+// INTERACTION_MODAL_CREATE
+// openInteractionModal

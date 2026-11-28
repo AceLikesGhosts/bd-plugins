@@ -1,11 +1,26 @@
+import UserStore from '@lib/stores/UserStore';
+import VoiceStateStore, { UserVoiceState } from '@lib/stores/VoiceStateStore';
+import DadscordAutoBans, { DADSCORD_GUILD_ID, logger, NotificationEvents, ownsVoiceChat as hasVoiceChatPermissions } from '..';
 import ChannelStore from '@lib/stores/ChannelStore';
 import GuildMemberStore from '@lib/stores/GuildMemberStore';
-import UserStore from '@lib/stores/UserStore';
-import type { UserVoiceState } from '@lib/stores/VoiceStateStore';
-import VoiceStateStore from '@lib/stores/VoiceStateStore';
-import DadscordAutoBans, { DADSCORD_GUILD_ID, logger, NotificationEvents, ownsVoiceChat } from '..';
-import { claimVoiceChannel } from '../messageWrapper';
 import { getVoiceController } from '../voiceController';
+
+const MessageUtils = BdApi.Webpack.getByKeys('sendMessage') as {
+    sendMessage: (
+        channelId: string,
+        mesasge: { content: string; },
+        _1: true,
+        _2: {}
+    ) => Promise<unknown>;
+};
+
+export const claimVoiceChannel = (id: string) => MessageUtils.sendMessage(
+    id,
+    { content: '!voice-claim' },
+    true,
+    {}
+);
+
 
 export function onVoiceStateUpdate(event: {
     type: 'VOICE_STATE_UPDATES';
@@ -17,6 +32,7 @@ export function onVoiceStateUpdate(event: {
         handleVoiceStateUpdate(voiceState);
     }
 }
+
 
 function handleVoiceStateUpdate(vs: UserVoiceState) {
     const ourId = UserStore.getCurrentUser().id;
@@ -35,11 +51,11 @@ function handleVoiceStateUpdate(vs: UserVoiceState) {
         // we are in the voice chat
         if(!VoiceStateStore.isInChannel(vs.oldChannelId!)) return;
         // they had ownership permissions (guessed by the permission overwrites)
-        if(!ownsVoiceChat(vs.userId, oldChannel.permissionOverwrites_)) return;
+        if(!hasVoiceChatPermissions(vs.userId, oldChannel.permissionOverwrites_)) return;
 
         logger.log('claiming voice channel', vs.oldChannelId, oldChannel.name, 'from user', vs.userId);
         claimVoiceChannel(vs.oldChannelId!);
-        if(DadscordAutoBans.settings.showNotificationsFor.includes(NotificationEvents.VOICE_AUTOCLAIM)) {
+        if((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.VOICE_AUTOCLAIM) === NotificationEvents.VOICE_AUTOCLAIM) {
             BdApi.UI.showToast('Automatically claimed voice chat.', { type: 'success' });
         }
     }
@@ -54,7 +70,8 @@ function handleVoiceStateUpdate(vs: UserVoiceState) {
         // if(vs.oldChannelId !== vs.channelId) return;
 
         const channel = ChannelStore.getChannel(vs.channelId!);
-        if(!ownsVoiceChat(ourId, channel?.permissionOverwrites_)) return;
+        if(!hasVoiceChatPermissions(ourId, channel?.permissionOverwrites_)) return;
+        if(hasVoiceChatPermissions(vs.userId, channel?.permissionOverwrites_)) return;
 
         const isAutobannedFromUserId = DadscordAutoBans.settings.autoBanUserIds.has(vs.userId);
         let isFilteredName = false;
@@ -112,7 +129,7 @@ function handleVoiceStateUpdate(vs: UserVoiceState) {
 
         const vc = getVoiceController(vs.channelId!);
         if(!vc) {
-            if(DadscordAutoBans.settings.showNotificationsFor.includes(NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER)) {
+            if((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) === NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) {
                 BdApi.UI.showToast('Failed to find voice controller to autoban.', { type: 'error' });
             }
 
@@ -121,12 +138,12 @@ function handleVoiceStateUpdate(vs: UserVoiceState) {
 
         vc.ban(vs.userId);
 
-        if(isFilteredName && DadscordAutoBans.settings.showNotificationsFor.includes(NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS)) {
+        if(isFilteredName && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) === NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) {
             BdApi.UI.showToast(`Autobanned ${ user.username } due to name`, { type: 'success' });
             return;
         }
 
-        if(isAutobannedFromUserId && DadscordAutoBans.settings.showNotificationsFor.includes(NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS)) {
+        if(isAutobannedFromUserId && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) === NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) {
             BdApi.UI.showToast(`Autobanned ${ user.username } due to user id`, { type: 'success' });
         }
     }
