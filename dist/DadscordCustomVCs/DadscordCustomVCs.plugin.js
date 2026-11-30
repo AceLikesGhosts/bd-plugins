@@ -4,7 +4,7 @@
 * @author ace.
 * @source https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js
 * @authorLink https://github.com/AceLikesGhosts/bd-plugins
-* @version 2.1.1
+* @version 2.1.2
 * @authorId 327639826075484162
 */
     
@@ -98,7 +98,7 @@ var config_default = {
   author: "ace.",
   source: "https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js",
   authorLink: "https://github.com/AceLikesGhosts/bd-plugins",
-  version: "2.1.1",
+  version: "2.1.2",
   authorId: "327639826075484162"
 };
 
@@ -289,7 +289,7 @@ var Flex_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("Child", "Justify");
 var Timestamp_default = BdApi.Webpack.getByStrings("timestampFormat", "timestamp", { searchExports: true });
 
 // plugins/DadscordCustomVCs/components/FilteredUsersList.tsx
-var { Text, SettingItem, TextInput, Button } = BdApi.Components;
+var { Text, SettingItem, TextInput, Button, ErrorBoundary } = BdApi.Components;
 function FilteredUser({ id, context, removeUser }) {
   const user = UserStore_default.getUser(id);
   const [reason, setReason] = React.useState(context.reason);
@@ -333,7 +333,7 @@ function FilteredUsersList() {
     DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
     saveSettings();
   };
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: {
+  return /* @__PURE__ */ React.createElement(ErrorBoundary, null, /* @__PURE__ */ React.createElement("div", { style: {
     display: "flex",
     flexDirection: "column",
     gap: "15px",

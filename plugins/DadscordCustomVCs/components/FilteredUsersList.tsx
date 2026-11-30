@@ -3,7 +3,7 @@ import Flex from '@lib/components/Flex';
 import Timestamp from '@lib/components/Timestamp';
 import UserStore from '@lib/stores/UserStore';
 import DadscordAutoBans, { AutoBanContext, saveSettings } from '..';
-const { Text, SettingItem, TextInput, Button } = BdApi.Components;
+const { Text, SettingItem, TextInput, Button, ErrorBoundary } = BdApi.Components;
 
 function FilteredUser({ id, context, removeUser }: { id: string, context: AutoBanContext; removeUser: (userId: string) => void; }) {
     const user = UserStore.getUser(id);
@@ -77,7 +77,7 @@ export function FilteredUsersList() {
         saveSettings();
     };
 
-    return <>
+    return <ErrorBoundary>
         <div style={{
             display: 'flex',
             flexDirection: 'column',
@@ -124,5 +124,5 @@ export function FilteredUsersList() {
                     </li>
                 ))}
         </ul>
-    </>;
+    </ErrorBoundary>;
 }
