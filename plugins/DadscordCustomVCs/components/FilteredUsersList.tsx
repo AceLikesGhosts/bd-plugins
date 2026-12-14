@@ -1,11 +1,10 @@
 import { React } from '@lib/components';
 import Flex from '@lib/components/Flex';
-import Timestamp from '@lib/components/Timestamp';
 import UserStore from '@lib/stores/UserStore';
-import DadscordAutoBans, { AutoBanContext, saveSettings } from '..';
+import DadscordAutoBans, { AutoBanContext, saveSettings, TimestampComponent } from '..';
 const { Text, SettingItem, TextInput, Button, ErrorBoundary } = BdApi.Components;
 
-function FilteredUser({ id, context, removeUser }: { id: string, context: AutoBanContext; removeUser: (userId: string) => void; }) {
+function FilteredUser({ id, context, removeUser, Timestamp }: { id: string, context: AutoBanContext; removeUser: (userId: string) => void; Timestamp: TimestampComponent; }) {
     const user = UserStore.getUser(id);
     const [reason, setReason] = React.useState<string | null>(context.reason);
 
@@ -47,7 +46,7 @@ function FilteredUser({ id, context, removeUser }: { id: string, context: AutoBa
 
 
 
-export function FilteredUsersList() {
+export function FilteredUsersList({ Timestamp }: { Timestamp: TimestampComponent; }) {
     const [autoBanUserIds, setAutoBanUserIds] = React.useState(new Map(DadscordAutoBans.settings.autoBanUserIds));
     const [newUserId, setNewUserId] = React.useState('');
     const [newReason, setNewReason] = React.useState<string | null>('');
@@ -120,6 +119,7 @@ export function FilteredUsersList() {
                             id={userId}
                             context={context}
                             removeUser={removeUser}
+                            Timestamp={Timestamp}
                         />
                     </li>
                 ))}

@@ -2,13 +2,13 @@ import Logger from '@lib/logger';
 import Dispatcher from '@lib/modules/Dispatcher';
 import { Channel } from '@lib/stores/ChannelStore';
 import type { Cancel, Plugin } from 'betterdiscord';
+import { Settings } from './components/Settings';
 import meta from './config.json';
 import { onMessageCreate } from './events/messageCreate';
-import { PatchInteractionModalCreate } from './patches/PatchInteractionModalCreate';
-import PatchUserContext from './patches/PatchUserContext';
-import { Settings } from './components/Settings';
 import { onVoiceStateUpdate } from './events/voiceStateUpdate';
 import { PatchCallUser } from './patches/PatchCallUser';
+import { PatchInteractionModalCreate } from './patches/PatchInteractionModalCreate';
+import PatchUserContext from './patches/PatchUserContext';
 export { meta };
 
 export const DADSCORD_GUILD_ID = '319560327719026709';
@@ -46,12 +46,21 @@ export const DefaultSettings = {
     showNotificationsFor: 254 as number,
 };
 
+interface TimestampProps {
+    timestamp: any;
+    id?: string;
+}
+
+export type TimestampComponent = React.FunctionComponent<TimestampProps>;
+
+let timestampComponent: TimestampComponent;
+
 export const logger = new Logger(meta);
 export default class DadscordAutoBans implements Plugin {
     static settings: typeof DefaultSettings = DefaultSettings;
     static userContextCancel: Cancel;
 
-    public start(): void {
+    public async start() {
         logger.log('loading settings');
 
         const loadedSettings = BdApi.Data.load(meta.name, 'settings') ?? {};
@@ -78,6 +87,7 @@ export default class DadscordAutoBans implements Plugin {
 
         Dispatcher.subscribe('MESSAGE_CREATE', onMessageCreate);
         Dispatcher.subscribe('VOICE_STATE_UPDATES', onVoiceStateUpdate);
+        timestampComponent = (await BdApi.Webpack.waitForModule(BdApi.Webpack.Filters.byStrings('timestampFormat', 'timestamp'), { searchExports: true }));
     }
 
 
@@ -96,7 +106,9 @@ export default class DadscordAutoBans implements Plugin {
 
 
     public getSettingsPanel() {
-        return Settings;
+        return () => {
+            return Settings({ Timestamp: timestampComponent })
+        };
     }
 }
 

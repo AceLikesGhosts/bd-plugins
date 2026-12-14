@@ -1,6 +1,6 @@
 import { React } from '@lib/components';
 import { SwitchInputProps } from 'betterdiscord';
-import DadscordAutoBans, { DefaultSettings, NotificationEvents, saveSettings } from '..';
+import DadscordAutoBans, { DefaultSettings, NotificationEvents, saveSettings, TimestampComponent } from '..';
 import { FilteredUsersList } from './FilteredUsersList';
 import { NameFiltering } from './NameFiltering';
 const { Text, SwitchInput, SettingItem } = BdApi.Components;
@@ -23,7 +23,7 @@ function toTitleCase(str: string): string {
 }
 
 
-export function Settings() {
+export function Settings({ Timestamp }: { Timestamp: TimestampComponent; }) {
     const [settings, setSettings] = React.useState<typeof DefaultSettings>({
         showVoiceOwnerIcon: DadscordAutoBans.settings.showVoiceOwnerIcon,
         autoClaimVoiceChat: DadscordAutoBans.settings.autoClaimVoiceChat,
@@ -91,6 +91,6 @@ export function Settings() {
         </Text>
 
         <NameFiltering />
-        <FilteredUsersList />
+        <FilteredUsersList Timestamp={Timestamp} />
     </div>;
 }

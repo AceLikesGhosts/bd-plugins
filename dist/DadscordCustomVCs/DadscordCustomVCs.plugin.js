@@ -4,7 +4,7 @@
 * @author ace.
 * @source https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js
 * @authorLink https://github.com/AceLikesGhosts/bd-plugins
-* @version 2.1.2
+* @version 2.1.3
 * @authorId 327639826075484162
 */
     
@@ -90,6 +90,228 @@ var Logger = class {
 // lib/modules/Dispatcher.ts
 var Dispatcher_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("dispatch", "subscribe", "register", { searchExports: true });
 
+// lib/components/index.ts
+var React = BdApi.React;
+var ReactDom = BdApi.ReactDOM || /* @__PURE__ */ BdApi.Webpack.getByKeys("createRoot");
+
+// lib/components/Flex.tsx
+var Flex_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("Child", "Justify");
+
+// lib/stores/UserStore.ts
+var UserStore_default = /* @__PURE__ */ BdApi.Webpack.getStore("UserStore");
+
+// plugins/DadscordCustomVCs/components/FilteredUsersList.tsx
+var { Text, SettingItem, TextInput, Button, ErrorBoundary } = BdApi.Components;
+function FilteredUser({ id, context, removeUser, Timestamp }) {
+  const user = UserStore_default.getUser(id);
+  const [reason, setReason] = React.useState(context.reason);
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement(
+    "img",
+    {
+      src: user?.id ? `https://cdn.discordapp.com/avatars/${user?.id}/${user?.avatar}` : "https://cdn.discordapp.com/embed/avatars/0.png",
+      height: "40px",
+      width: "40px",
+      style: { borderRadius: "50%" }
+    }
+  ), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "h4", strong: true }, user?.username ?? "Unknown Username", " ", !!user?.globalName && `(${user?.globalName})`), /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL }, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "span" }, id), /* @__PURE__ */ React.createElement(Timestamp, { timestamp: context.timestamp })))), /* @__PURE__ */ React.createElement(SettingItem, { id: `reason-${user?.id}`, name: "Reason", note: "" }, /* @__PURE__ */ React.createElement(
+    TextInput,
+    {
+      onChange: (e) => setReason(e),
+      value: reason ?? "",
+      placeholder: "Enter a reason..."
+    }
+  )), /* @__PURE__ */ React.createElement(Button, { onClick: () => removeUser(id), color: Button.Colors.RED, style: { marginTop: "8px" } }, "Remove User"));
+}
+function FilteredUsersList({ Timestamp }) {
+  const [autoBanUserIds, setAutoBanUserIds] = React.useState(new Map(DadscordAutoBans.settings.autoBanUserIds));
+  const [newUserId, setNewUserId] = React.useState("");
+  const [newReason, setNewReason] = React.useState("");
+  const addUser = (userId, reason) => {
+    if (!userId) return;
+    const newUser = {
+      timestamp: /* @__PURE__ */ new Date(),
+      reason
+    };
+    const updatedUserIds = new Map(autoBanUserIds);
+    updatedUserIds.set(userId, newUser);
+    setAutoBanUserIds(updatedUserIds);
+    DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
+    saveSettings();
+  };
+  const removeUser = (userId) => {
+    const updatedUserIds = new Map(autoBanUserIds);
+    updatedUserIds.delete(userId);
+    setAutoBanUserIds(updatedUserIds);
+    DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
+    saveSettings();
+  };
+  return /* @__PURE__ */ React.createElement(ErrorBoundary, null, /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "15px",
+    padding: "20px",
+    maxWidth: "500px",
+    marginBottom: "20px"
+  } }, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "h3", strong: true }, "Add a New Autobanned User"), /* @__PURE__ */ React.createElement(
+    TextInput,
+    {
+      value: newUserId,
+      onChange: (e) => setNewUserId(e),
+      placeholder: "Enter User ID"
+    }
+  ), /* @__PURE__ */ React.createElement(
+    TextInput,
+    {
+      value: newReason ?? "",
+      onChange: (e) => setNewReason(e),
+      placeholder: "Optional: Enter a Reason"
+    }
+  ), /* @__PURE__ */ React.createElement(
+    Button,
+    {
+      onClick: () => addUser(newUserId, newReason),
+      color: Button.Colors.GREEN,
+      style: { padding: "10px" }
+    },
+    "Add User"
+  )), /* @__PURE__ */ React.createElement("ul", null, [...autoBanUserIds.entries()].sort(([, contextA], [, contextB]) => new Date(contextA.timestamp).getTime() - new Date(contextB.timestamp).getTime()).map(([userId, context]) => /* @__PURE__ */ React.createElement("li", { style: { marginBottom: "14px" }, key: userId }, /* @__PURE__ */ React.createElement(
+    FilteredUser,
+    {
+      id: userId,
+      context,
+      removeUser,
+      Timestamp
+    }
+  )))));
+}
+
+// plugins/DadscordCustomVCs/components/NameFiltering.tsx
+var { Text: Text2, TextInput: TextInput2, Button: Button2 } = BdApi.Components;
+function NameFilterItem({
+  filter,
+  onRemoveFilter
+}) {
+  return /* @__PURE__ */ React.createElement("li", { style: {
+    padding: "12px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    maxWidth: "500px"
+  } }, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text2, { size: Text2.Sizes.SIZE_16, tag: "h4", strong: true }, filter))), /* @__PURE__ */ React.createElement(Button2, { onClick: () => onRemoveFilter(filter), color: Button2.Colors.RED, style: { marginTop: "8px" } }, "Remove Filter"));
+}
+function NameFiltering() {
+  const [nameFilters, setNameFilters] = React.useState(new Set(DadscordAutoBans.settings.nameFiltering));
+  const [newFilter, setNewFilter] = React.useState("");
+  const addFilter = (filter) => {
+    if (!filter) return;
+    const updatedFilters = new Set(nameFilters);
+    updatedFilters.add(filter);
+    setNameFilters(updatedFilters);
+    DadscordAutoBans.settings.nameFiltering = updatedFilters;
+    saveSettings();
+  };
+  const removeFilter = (filter) => {
+    const updatedFilters = new Set(nameFilters);
+    updatedFilters.delete(filter);
+    setNameFilters(updatedFilters);
+    DadscordAutoBans.settings.nameFiltering = updatedFilters;
+    saveSettings();
+  };
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "15px",
+    padding: "20px",
+    maxWidth: "500px",
+    marginBottom: "20px"
+  } }, /* @__PURE__ */ React.createElement(Text2, { size: Text2.Sizes.SIZE_16, tag: "h3", strong: true }, "Add a New Name Filter"), /* @__PURE__ */ React.createElement(
+    TextInput2,
+    {
+      value: newFilter,
+      onChange: (e) => setNewFilter(e),
+      placeholder: "Enter a name or regex filter"
+    }
+  ), /* @__PURE__ */ React.createElement(
+    Button2,
+    {
+      onClick: () => addFilter(newFilter),
+      color: Button2.Colors.GREEN,
+      style: { padding: "10px" }
+    },
+    "Add Filter"
+  )), /* @__PURE__ */ React.createElement("ul", { style: { display: "flex", flexDirection: "column", gap: "10px" } }, Array.from(nameFilters).map((filter) => /* @__PURE__ */ React.createElement(
+    NameFilterItem,
+    {
+      key: filter,
+      filter,
+      onRemoveFilter: removeFilter
+    }
+  ))));
+}
+
+// plugins/DadscordCustomVCs/components/Settings.tsx
+var { Text: Text3, SwitchInput, SettingItem: SettingItem2 } = BdApi.Components;
+function Switch(args) {
+  return /* @__PURE__ */ React.createElement(SettingItem2, { inline: true, id: "kys-zere", note: args.note, name: args.title }, /* @__PURE__ */ React.createElement(SwitchInput, { ...args }));
+}
+function toTitleCase(str) {
+  return str.split("_").map(
+    (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+  ).join(" ");
+}
+function Settings({ Timestamp }) {
+  const [settings, setSettings] = React.useState({
+    showVoiceOwnerIcon: DadscordAutoBans.settings.showVoiceOwnerIcon,
+    autoClaimVoiceChat: DadscordAutoBans.settings.autoClaimVoiceChat,
+    autoBanUserIds: DadscordAutoBans.settings.autoBanUserIds,
+    nameFiltering: DadscordAutoBans.settings.nameFiltering,
+    showNotificationsFor: DadscordAutoBans.settings.showNotificationsFor
+  });
+  React.useEffect(() => {
+    DadscordAutoBans.settings = settings;
+    saveSettings();
+  }, [settings]);
+  const handleSwitchChange = (key) => (value) => {
+    setSettings((prevSettings) => ({
+      ...prevSettings,
+      [key]: value
+    }));
+  };
+  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "NOTIFICATION SETTINGS"), Object.entries(NotificationEvents).map(([name, eventMask]) => /* @__PURE__ */ React.createElement(
+    Switch,
+    {
+      id: "kys-zere",
+      key: name,
+      title: toTitleCase(name),
+      value: (settings.showNotificationsFor & eventMask) !== 0,
+      onChange: (enabled) => {
+        setSettings((previousSettings) => ({
+          ...previousSettings,
+          showNotificationsFor: enabled ? previousSettings.showNotificationsFor | eventMask : previousSettings.showNotificationsFor & ~eventMask
+        }));
+      }
+    }
+  )), /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "VOICE CHAT SETTINGS"), /* @__PURE__ */ React.createElement(
+    Switch,
+    {
+      title: "Autoclaim Voice Chat",
+      note: "Automatically claim the voice chat you are in when the original owner leaves.",
+      id: "autoclaim",
+      value: settings.autoClaimVoiceChat,
+      onChange: handleSwitchChange("autoClaimVoiceChat")
+    }
+  ), /* @__PURE__ */ React.createElement(
+    Switch,
+    {
+      title: "Show Voice Authorized Icon",
+      note: "Show an icon next to who is authorized any custom voice chat.",
+      id: "show-voice-owner",
+      value: settings.showVoiceOwnerIcon,
+      onChange: handleSwitchChange("showVoiceOwnerIcon")
+    }
+  ), /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "USER FILTERING"), /* @__PURE__ */ React.createElement(NameFiltering, null), /* @__PURE__ */ React.createElement(FilteredUsersList, { Timestamp }));
+}
+
 // plugins/DadscordCustomVCs/config.json
 var config_default = {
   $schema: "../../config_schema.jsonc",
@@ -98,15 +320,12 @@ var config_default = {
   author: "ace.",
   source: "https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js",
   authorLink: "https://github.com/AceLikesGhosts/bd-plugins",
-  version: "2.1.2",
+  version: "2.1.3",
   authorId: "327639826075484162"
 };
 
 // lib/stores/ChannelStore.ts
 var ChannelStore_default = BdApi.Webpack.getStore("ChannelStore");
-
-// lib/stores/UserStore.ts
-var UserStore_default = /* @__PURE__ */ BdApi.Webpack.getStore("UserStore");
 
 // lib/stores/VoiceStateStore.ts
 var VoiceStateStore_default = BdApi.Webpack.getByKeys("getVoiceStateForUser");
@@ -228,275 +447,6 @@ function handleSettingBotControllerMessage(e) {
     BdApi.UI.showToast("New Voice Controller", { type: "success" });
   }
   newVoiceController(e.message);
-}
-
-// plugins/DadscordCustomVCs/patches/PatchInteractionModalCreate.ts
-function PatchInteractionModalCreate(data) {
-  if (data.type !== "INTERACTION_MODAL_CREATE") {
-    return;
-  }
-  const cb = getIgnoreInteractionFromNonce(data.nonce);
-  if (cb) {
-    cb(data);
-    return true;
-  }
-}
-
-// lib/components/index.ts
-var React = BdApi.React;
-var ReactDom = BdApi.ReactDOM || /* @__PURE__ */ BdApi.Webpack.getByKeys("createRoot");
-
-// plugins/DadscordCustomVCs/patches/PatchUserContext.tsx
-var { Item } = BdApi.ContextMenu;
-function PatchUserContext() {
-  logger.log("Patched UserContext");
-  return BdApi.ContextMenu.patch("user-context", (res, props) => {
-    const isAutobanned = DadscordAutoBans.settings.autoBanUserIds.has(props.user.id);
-    res.props.children.push(
-      /* @__PURE__ */ React.createElement(
-        Item,
-        {
-          label: isAutobanned ? "Stop Autobanning" : "Autoban",
-          id: `dadscord-vc-autoban-${props.user.id}`,
-          action: () => {
-            logger.log(`${isAutobanned ? "Un autobanning" : "Autobanning"}`, props.user.id);
-            if (isAutobanned) {
-              if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.CONTEXT_MENU_REMOVED_FROM_AUTOBANS) === NotificationEvents.CONTEXT_MENU_REMOVED_FROM_AUTOBANS) {
-                BdApi.UI.showToast("Removed " + props.user.username + " from autobans.");
-              }
-              DadscordAutoBans.settings.autoBanUserIds.delete(props.user.id);
-            } else {
-              if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.CONTEXT_MENU_ADDED_TO_AUTOBANS) === NotificationEvents.CONTEXT_MENU_ADDED_TO_AUTOBANS) {
-                BdApi.UI.showToast("Added " + props.user.username + " to autobans.");
-              }
-              DadscordAutoBans.settings.autoBanUserIds.set(props.user.id, {
-                timestamp: /* @__PURE__ */ new Date(),
-                reason: null
-              });
-            }
-            saveSettings();
-          }
-        }
-      )
-    );
-  });
-}
-
-// lib/components/Flex.tsx
-var Flex_default = /* @__PURE__ */ BdApi.Webpack.getByKeys("Child", "Justify");
-
-// lib/components/Timestamp.ts
-var Timestamp_default = BdApi.Webpack.getByStrings("timestampFormat", "timestamp", { searchExports: true });
-
-// plugins/DadscordCustomVCs/components/FilteredUsersList.tsx
-var { Text, SettingItem, TextInput, Button, ErrorBoundary } = BdApi.Components;
-function FilteredUser({ id, context, removeUser }) {
-  const user = UserStore_default.getUser(id);
-  const [reason, setReason] = React.useState(context.reason);
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement(
-    "img",
-    {
-      src: user?.id ? `https://cdn.discordapp.com/avatars/${user?.id}/${user?.avatar}` : "https://cdn.discordapp.com/embed/avatars/0.png",
-      height: "40px",
-      width: "40px",
-      style: { borderRadius: "50%" }
-    }
-  ), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "h4", strong: true }, user?.username ?? "Unknown Username", " ", !!user?.globalName && `(${user?.globalName})`), /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL }, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "span" }, id), /* @__PURE__ */ React.createElement(Timestamp_default, { timestamp: context.timestamp })))), /* @__PURE__ */ React.createElement(SettingItem, { id: `reason-${user?.id}`, name: "Reason", note: "" }, /* @__PURE__ */ React.createElement(
-    TextInput,
-    {
-      onChange: (e) => setReason(e),
-      value: reason ?? "",
-      placeholder: "Enter a reason..."
-    }
-  )), /* @__PURE__ */ React.createElement(Button, { onClick: () => removeUser(id), color: Button.Colors.RED, style: { marginTop: "8px" } }, "Remove User"));
-}
-function FilteredUsersList() {
-  const [autoBanUserIds, setAutoBanUserIds] = React.useState(new Map(DadscordAutoBans.settings.autoBanUserIds));
-  const [newUserId, setNewUserId] = React.useState("");
-  const [newReason, setNewReason] = React.useState("");
-  const addUser = (userId, reason) => {
-    if (!userId) return;
-    const newUser = {
-      timestamp: /* @__PURE__ */ new Date(),
-      reason
-    };
-    const updatedUserIds = new Map(autoBanUserIds);
-    updatedUserIds.set(userId, newUser);
-    setAutoBanUserIds(updatedUserIds);
-    DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
-    saveSettings();
-  };
-  const removeUser = (userId) => {
-    const updatedUserIds = new Map(autoBanUserIds);
-    updatedUserIds.delete(userId);
-    setAutoBanUserIds(updatedUserIds);
-    DadscordAutoBans.settings.autoBanUserIds = updatedUserIds;
-    saveSettings();
-  };
-  return /* @__PURE__ */ React.createElement(ErrorBoundary, null, /* @__PURE__ */ React.createElement("div", { style: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "15px",
-    padding: "20px",
-    maxWidth: "500px",
-    marginBottom: "20px"
-  } }, /* @__PURE__ */ React.createElement(Text, { size: Text.Sizes.SIZE_16, tag: "h3", strong: true }, "Add a New Autobanned User"), /* @__PURE__ */ React.createElement(
-    TextInput,
-    {
-      value: newUserId,
-      onChange: (e) => setNewUserId(e),
-      placeholder: "Enter User ID"
-    }
-  ), /* @__PURE__ */ React.createElement(
-    TextInput,
-    {
-      value: newReason ?? "",
-      onChange: (e) => setNewReason(e),
-      placeholder: "Optional: Enter a Reason"
-    }
-  ), /* @__PURE__ */ React.createElement(
-    Button,
-    {
-      onClick: () => addUser(newUserId, newReason),
-      color: Button.Colors.GREEN,
-      style: { padding: "10px" }
-    },
-    "Add User"
-  )), /* @__PURE__ */ React.createElement("ul", null, [...autoBanUserIds.entries()].sort(([, contextA], [, contextB]) => new Date(contextA.timestamp).getTime() - new Date(contextB.timestamp).getTime()).map(([userId, context]) => /* @__PURE__ */ React.createElement("li", { style: { marginBottom: "14px" }, key: userId }, /* @__PURE__ */ React.createElement(
-    FilteredUser,
-    {
-      id: userId,
-      context,
-      removeUser
-    }
-  )))));
-}
-
-// plugins/DadscordCustomVCs/components/NameFiltering.tsx
-var { Text: Text2, TextInput: TextInput2, Button: Button2 } = BdApi.Components;
-function NameFilterItem({
-  filter,
-  onRemoveFilter
-}) {
-  return /* @__PURE__ */ React.createElement("li", { style: {
-    padding: "12px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-    maxWidth: "500px"
-  } }, /* @__PURE__ */ React.createElement(Flex_default, { direction: Flex_default.Direction.HORIZONTAL, align: Flex_default.Align.CENTER, style: { gap: "12px" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text2, { size: Text2.Sizes.SIZE_16, tag: "h4", strong: true }, filter))), /* @__PURE__ */ React.createElement(Button2, { onClick: () => onRemoveFilter(filter), color: Button2.Colors.RED, style: { marginTop: "8px" } }, "Remove Filter"));
-}
-function NameFiltering() {
-  const [nameFilters, setNameFilters] = React.useState(new Set(DadscordAutoBans.settings.nameFiltering));
-  const [newFilter, setNewFilter] = React.useState("");
-  const addFilter = (filter) => {
-    if (!filter) return;
-    const updatedFilters = new Set(nameFilters);
-    updatedFilters.add(filter);
-    setNameFilters(updatedFilters);
-    DadscordAutoBans.settings.nameFiltering = updatedFilters;
-    saveSettings();
-  };
-  const removeFilter = (filter) => {
-    const updatedFilters = new Set(nameFilters);
-    updatedFilters.delete(filter);
-    setNameFilters(updatedFilters);
-    DadscordAutoBans.settings.nameFiltering = updatedFilters;
-    saveSettings();
-  };
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "15px",
-    padding: "20px",
-    maxWidth: "500px",
-    marginBottom: "20px"
-  } }, /* @__PURE__ */ React.createElement(Text2, { size: Text2.Sizes.SIZE_16, tag: "h3", strong: true }, "Add a New Name Filter"), /* @__PURE__ */ React.createElement(
-    TextInput2,
-    {
-      value: newFilter,
-      onChange: (e) => setNewFilter(e),
-      placeholder: "Enter a name or regex filter"
-    }
-  ), /* @__PURE__ */ React.createElement(
-    Button2,
-    {
-      onClick: () => addFilter(newFilter),
-      color: Button2.Colors.GREEN,
-      style: { padding: "10px" }
-    },
-    "Add Filter"
-  )), /* @__PURE__ */ React.createElement("ul", { style: { display: "flex", flexDirection: "column", gap: "10px" } }, Array.from(nameFilters).map((filter) => /* @__PURE__ */ React.createElement(
-    NameFilterItem,
-    {
-      key: filter,
-      filter,
-      onRemoveFilter: removeFilter
-    }
-  ))));
-}
-
-// plugins/DadscordCustomVCs/components/Settings.tsx
-var { Text: Text3, SwitchInput, SettingItem: SettingItem2 } = BdApi.Components;
-function Switch(args) {
-  return /* @__PURE__ */ React.createElement(SettingItem2, { inline: true, id: "kys-zere", note: args.note, name: args.title }, /* @__PURE__ */ React.createElement(SwitchInput, { ...args }));
-}
-function toTitleCase(str) {
-  return str.split("_").map(
-    (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-  ).join(" ");
-}
-function Settings() {
-  const [settings, setSettings] = React.useState({
-    showVoiceOwnerIcon: DadscordAutoBans.settings.showVoiceOwnerIcon,
-    autoClaimVoiceChat: DadscordAutoBans.settings.autoClaimVoiceChat,
-    autoBanUserIds: DadscordAutoBans.settings.autoBanUserIds,
-    nameFiltering: DadscordAutoBans.settings.nameFiltering,
-    showNotificationsFor: DadscordAutoBans.settings.showNotificationsFor
-  });
-  React.useEffect(() => {
-    DadscordAutoBans.settings = settings;
-    saveSettings();
-  }, [settings]);
-  const handleSwitchChange = (key) => (value) => {
-    setSettings((prevSettings) => ({
-      ...prevSettings,
-      [key]: value
-    }));
-  };
-  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "NOTIFICATION SETTINGS"), Object.entries(NotificationEvents).map(([name, eventMask]) => /* @__PURE__ */ React.createElement(
-    Switch,
-    {
-      id: "kys-zere",
-      key: name,
-      title: toTitleCase(name),
-      value: (settings.showNotificationsFor & eventMask) !== 0,
-      onChange: (enabled) => {
-        setSettings((previousSettings) => ({
-          ...previousSettings,
-          showNotificationsFor: enabled ? previousSettings.showNotificationsFor | eventMask : previousSettings.showNotificationsFor & ~eventMask
-        }));
-      }
-    }
-  )), /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "VOICE CHAT SETTINGS"), /* @__PURE__ */ React.createElement(
-    Switch,
-    {
-      title: "Autoclaim Voice Chat",
-      note: "Automatically claim the voice chat you are in when the original owner leaves.",
-      id: "autoclaim",
-      value: settings.autoClaimVoiceChat,
-      onChange: handleSwitchChange("autoClaimVoiceChat")
-    }
-  ), /* @__PURE__ */ React.createElement(
-    Switch,
-    {
-      title: "Show Voice Authorized Icon",
-      note: "Show an icon next to who is authorized any custom voice chat.",
-      id: "show-voice-owner",
-      value: settings.showVoiceOwnerIcon,
-      onChange: handleSwitchChange("showVoiceOwnerIcon")
-    }
-  ), /* @__PURE__ */ React.createElement(Text3, { style: { marginBottom: "15px" }, strong: true, size: Text3.Sizes.SIZE_20, tag: "h2" }, "USER FILTERING"), /* @__PURE__ */ React.createElement(NameFiltering, null), /* @__PURE__ */ React.createElement(FilteredUsersList, null));
 }
 
 // lib/stores/GuildMemberStore.ts
@@ -645,6 +595,54 @@ async function PatchCallUser() {
   });
 }
 
+// plugins/DadscordCustomVCs/patches/PatchInteractionModalCreate.ts
+function PatchInteractionModalCreate(data) {
+  if (data.type !== "INTERACTION_MODAL_CREATE") {
+    return;
+  }
+  const cb = getIgnoreInteractionFromNonce(data.nonce);
+  if (cb) {
+    cb(data);
+    return true;
+  }
+}
+
+// plugins/DadscordCustomVCs/patches/PatchUserContext.tsx
+var { Item } = BdApi.ContextMenu;
+function PatchUserContext() {
+  logger.log("Patched UserContext");
+  return BdApi.ContextMenu.patch("user-context", (res, props) => {
+    const isAutobanned = DadscordAutoBans.settings.autoBanUserIds.has(props.user.id);
+    res.props.children.push(
+      /* @__PURE__ */ React.createElement(
+        Item,
+        {
+          label: isAutobanned ? "Stop Autobanning" : "Autoban",
+          id: `dadscord-vc-autoban-${props.user.id}`,
+          action: () => {
+            logger.log(`${isAutobanned ? "Un autobanning" : "Autobanning"}`, props.user.id);
+            if (isAutobanned) {
+              if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.CONTEXT_MENU_REMOVED_FROM_AUTOBANS) === NotificationEvents.CONTEXT_MENU_REMOVED_FROM_AUTOBANS) {
+                BdApi.UI.showToast("Removed " + props.user.username + " from autobans.");
+              }
+              DadscordAutoBans.settings.autoBanUserIds.delete(props.user.id);
+            } else {
+              if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.CONTEXT_MENU_ADDED_TO_AUTOBANS) === NotificationEvents.CONTEXT_MENU_ADDED_TO_AUTOBANS) {
+                BdApi.UI.showToast("Added " + props.user.username + " to autobans.");
+              }
+              DadscordAutoBans.settings.autoBanUserIds.set(props.user.id, {
+                timestamp: /* @__PURE__ */ new Date(),
+                reason: null
+              });
+            }
+            saveSettings();
+          }
+        }
+      )
+    );
+  });
+}
+
 // plugins/DadscordCustomVCs/index.ts
 var DADSCORD_GUILD_ID = "319560327719026709";
 var DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
@@ -669,12 +667,13 @@ var DefaultSettings2 = {
   // list of places to show notifications for
   showNotificationsFor: 254
 };
+var timestampComponent;
 var logger = new Logger(config_default);
 var DadscordAutoBans = class _DadscordAutoBans {
   static {
     this.settings = DefaultSettings2;
   }
-  start() {
+  async start() {
     logger.log("loading settings");
     const loadedSettings = BdApi.Data.load(config_default.name, "settings") ?? {};
     _DadscordAutoBans.settings = {
@@ -697,6 +696,7 @@ var DadscordAutoBans = class _DadscordAutoBans {
     Dispatcher_default._interceptors.push(PatchInteractionModalCreate);
     Dispatcher_default.subscribe("MESSAGE_CREATE", onMessageCreate);
     Dispatcher_default.subscribe("VOICE_STATE_UPDATES", onVoiceStateUpdate);
+    timestampComponent = await BdApi.Webpack.waitForModule(BdApi.Webpack.Filters.byStrings("timestampFormat", "timestamp"), { searchExports: true });
   }
   stop() {
     logger.log("saving settings");
@@ -708,7 +708,9 @@ var DadscordAutoBans = class _DadscordAutoBans {
     Dispatcher_default.unsubscribe("VOICE_STATE_UPDATES", onVoiceStateUpdate);
   }
   getSettingsPanel() {
-    return Settings;
+    return () => {
+      return Settings({ Timestamp: timestampComponent });
+    };
   }
 };
 var saveSettings = () => {
