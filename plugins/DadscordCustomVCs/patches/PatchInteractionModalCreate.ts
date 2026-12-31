@@ -1,4 +1,4 @@
-import { getIgnoreInteractionFromNonce } from '../voiceController';
+import { getIgnoreInteractionFromNonce } from '../servers/dadscord';
 
 export function PatchInteractionModalCreate(data: { type: string, nonce: number; }): boolean | void {
     if(data.type !== "INTERACTION_MODAL_CREATE") {

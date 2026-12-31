@@ -4,7 +4,7 @@
 * @author ace.
 * @source https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js
 * @authorLink https://github.com/AceLikesGhosts/bd-plugins
-* @version 2.1.3
+* @version 2.2.0
 * @authorId 327639826075484162
 */
     
@@ -30,13 +30,11 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // plugins/DadscordCustomVCs/index.ts
 var index_exports = {};
 __export(index_exports, {
-  DADSCORD_GUILD_ID: () => DADSCORD_GUILD_ID,
   DefaultSettings: () => DefaultSettings2,
   NotificationEvents: () => NotificationEvents,
   default: () => DadscordAutoBans,
   logger: () => logger,
   meta: () => config_default,
-  ownsVoiceChat: () => ownsVoiceChat,
   saveSettings: () => saveSettings
 });
 module.exports = __toCommonJS(index_exports);
@@ -320,7 +318,7 @@ var config_default = {
   author: "ace.",
   source: "https://raw.githubusercontent.com/AceLikesGhosts/bd-plugins/master/dist/ADifferentSearch/ADifferentSearch.plugin.js",
   authorLink: "https://github.com/AceLikesGhosts/bd-plugins",
-  version: "2.1.3",
+  version: "2.2.0",
   authorId: "327639826075484162"
 };
 
@@ -340,7 +338,11 @@ var HTTP_default = BdApi.Webpack.getModule(BdApi.Webpack.Filters.bySource("clean
 // lib/stores/AuthenticationStore.ts
 var AuthenticationStore_default = /* @__PURE__ */ BdApi.Webpack.getStore("AuthenticationStore");
 
-// plugins/DadscordCustomVCs/voiceController.ts
+// plugins/DadscordCustomVCs/servers/dadscord.ts
+var DADSCORD_GUILD_ID = "319560327719026709";
+var DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
+var isDadscord = (guildId) => guildId === DADSCORD_GUILD_ID;
+var ownsVoiceChat = (userId, permissionOverwrites) => permissionOverwrites?.[userId]?.allow === DADSCORD_OWNERSHIP_PERMISSION_BITFIELD;
 var ignoreInteractionNonces = /* @__PURE__ */ new Map();
 var getIgnoreInteractionFromNonce = (nonce) => ignoreInteractionNonces.get(nonce);
 var INTERACTION_TYPE = BdApi.Webpack.getByKeys("MESSAGE_COMPONENT", "MODAL_SUBMIT", { searchExports: true });
@@ -425,7 +427,8 @@ var VoiceController = class {
 
 // plugins/DadscordCustomVCs/events/messageCreate.ts
 var onMessageCreate = (e) => {
-  if (e.guildId !== DADSCORD_GUILD_ID && e.guildId !== void 0) return;
+  if (e.guildId === void 0) return;
+  if (!isDadscord(e.guildId)) return;
   if (!VoiceStateStore_default.isInChannel(e.channelId)) return;
   const channel = ChannelStore_default.getChannel(e.channelId);
   const authorId = e.message.author.id;
@@ -452,14 +455,32 @@ function handleSettingBotControllerMessage(e) {
 // lib/stores/GuildMemberStore.ts
 var GuildMemberStore_default = BdApi.Webpack.getStore("GuildMemberStore");
 
-// plugins/DadscordCustomVCs/events/voiceStateUpdate.ts
+// plugins/DadscordCustomVCs/servers/socalize.ts
+var SOCALIZE_GUILD_ID = "319560327719026709";
+var SOCALIZE_OWNERSHIP_PERMISSION_BITFIELD = 1049600n;
+var isSocalize = (guildId) => guildId === SOCALIZE_GUILD_ID;
+var ownsVoiceChat2 = (userId, permissionOverwrites) => permissionOverwrites?.[userId]?.allow === SOCALIZE_OWNERSHIP_PERMISSION_BITFIELD;
+
+// plugins/DadscordCustomVCs/servers/index.ts
 var MessageUtils = BdApi.Webpack.getByKeys("sendMessage");
-var claimVoiceChannel = (id) => MessageUtils.sendMessage(
+var claimVoiceChannel = (id, brand) => sendMessage(id, brand === "dadscord" ? "!voice-claim" : "!voice claim");
+var sendMessage = (id, content) => MessageUtils.sendMessage(
   id,
-  { content: "!voice-claim" },
+  { content },
   true,
   {}
 );
+var getServerBrand = (channel) => {
+  let serverBrand = null;
+  if (isDadscord(channel?.guild_id)) {
+    serverBrand = "dadscord";
+  } else if (isSocalize(channel?.guild_id)) {
+    serverBrand = "socalize";
+  }
+  return serverBrand;
+};
+
+// plugins/DadscordCustomVCs/events/voiceStateUpdate.ts
 function onVoiceStateUpdate(event) {
   if (event.type !== "VOICE_STATE_UPDATES") return;
   for (const voiceState of event.voiceStates) {
@@ -473,11 +494,16 @@ function handleVoiceStateUpdate(vs) {
     if (!DadscordAutoBans.settings.autoClaimVoiceChat) return;
     const oldChannel = ChannelStore_default.getChannel(vs.oldChannelId);
     if (!oldChannel) return;
-    if (oldChannel?.guild_id !== DADSCORD_GUILD_ID) return;
+    const serverBrand = getServerBrand(oldChannel);
+    if (serverBrand === null) return;
     if (!VoiceStateStore_default.isInChannel(vs.oldChannelId)) return;
-    if (!ownsVoiceChat(vs.userId, oldChannel.permissionOverwrites_)) return;
+    if (serverBrand === "dadscord") {
+      if (!ownsVoiceChat(vs.userId, oldChannel.permissionOverwrites_)) return;
+    } else {
+      if (!ownsVoiceChat2(vs.userId, oldChannel.permissionOverwrites_)) return;
+    }
     logger.log("claiming voice channel", vs.oldChannelId, oldChannel.name, "from user", vs.userId);
-    claimVoiceChannel(vs.oldChannelId);
+    claimVoiceChannel(vs.oldChannelId, serverBrand);
     if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.VOICE_AUTOCLAIM) === NotificationEvents.VOICE_AUTOCLAIM) {
       BdApi.UI.showToast("Automatically claimed voice chat.", { type: "success" });
     }
@@ -485,8 +511,13 @@ function handleVoiceStateUpdate(vs) {
   if (vs.channelId !== null) {
     if (!VoiceStateStore_default.isInChannel(vs.channelId)) return;
     const channel = ChannelStore_default.getChannel(vs.channelId);
-    if (!ownsVoiceChat(ourId, channel?.permissionOverwrites_)) return;
-    if (ownsVoiceChat(vs.userId, channel?.permissionOverwrites_)) return;
+    if (isDadscord(channel?.guild_id)) {
+      if (!ownsVoiceChat(ourId, channel?.permissionOverwrites_)) return;
+      if (ownsVoiceChat(vs.userId, channel?.permissionOverwrites_)) return;
+    } else if (isSocalize(channel?.guild_id)) {
+      if (!ownsVoiceChat2(ourId, channel?.permissionOverwrites_)) return;
+      if (ownsVoiceChat2(vs.userId, channel?.permissionOverwrites_)) return;
+    }
     const isAutobannedFromUserId = DadscordAutoBans.settings.autoBanUserIds.has(vs.userId);
     let isFilteredName = false;
     const user = UserStore_default.getUser(vs.userId);
@@ -530,20 +561,41 @@ function handleVoiceStateUpdate(vs) {
       }
     }
     if (!isFilteredName && !isAutobannedFromUserId) return;
-    const vc = getVoiceController(vs.channelId);
-    if (!vc) {
-      if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) === NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) {
-        BdApi.UI.showToast("Failed to find voice controller to autoban.", { type: "error" });
+    const serverBrand = getServerBrand(channel);
+    if (serverBrand === null) return;
+    switch (serverBrand) {
+      case "dadscord": {
+        const vc = getVoiceController(vs.channelId);
+        if (!vc) {
+          if ((DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) === NotificationEvents.FAILED_TO_FIND_VOICE_CONTROLLER) {
+            BdApi.UI.showToast("Failed to find voice controller to autoban.", { type: "error" });
+          }
+          return;
+        }
+        vc.ban(vs.userId);
+        if (isFilteredName && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) === NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) {
+          BdApi.UI.showToast(`Autobanned ${user.username} due to name`, { type: "success" });
+          return;
+        }
+        if (isAutobannedFromUserId && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) === NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) {
+          BdApi.UI.showToast(`Autobanned ${user.username} due to user id`, { type: "success" });
+        }
+        break;
       }
-      return;
-    }
-    vc.ban(vs.userId);
-    if (isFilteredName && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) === NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) {
-      BdApi.UI.showToast(`Autobanned ${user.username} due to name`, { type: "success" });
-      return;
-    }
-    if (isAutobannedFromUserId && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) === NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) {
-      BdApi.UI.showToast(`Autobanned ${user.username} due to user id`, { type: "success" });
+      case "socalize": {
+        sendMessage(channel.id, "!voice ban " + user.id);
+        if (isFilteredName && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) === NotificationEvents.AUTOBAN_NAME_FILTERING_SUCCESS) {
+          BdApi.UI.showToast(`Autobanned ${user.username} due to name`, { type: "success" });
+          return;
+        }
+        if (isAutobannedFromUserId && (DadscordAutoBans.settings.showNotificationsFor & NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) === NotificationEvents.AUTOBAN_ID_BLACKLIST_SUCCESS) {
+          BdApi.UI.showToast(`Autobanned ${user.username} due to user id`, { type: "success" });
+        }
+        break;
+      }
+      default: {
+        throw "bad case";
+      }
     }
   }
 }
@@ -577,7 +629,9 @@ async function PatchCallUser() {
       return ret;
     }
     const channel = ChannelStore_default.getChannel(args[0].channelId);
-    if (!ownsVoiceChat(args[0].user.id, channel?.permissionOverwrites_)) {
+    const uid = args[0].user.id;
+    const overrides = channel?.permissionOverwrites_;
+    if (!ownsVoiceChat(uid, overrides) || !ownsVoiceChat2(uid, overrides)) {
       return ret;
     }
     const crown = /* @__PURE__ */ React.createElement("div", { className: iconGroupClass }, /* @__PURE__ */ React.createElement(CrownIcon, { className: iconClass }));
@@ -644,9 +698,6 @@ function PatchUserContext() {
 }
 
 // plugins/DadscordCustomVCs/index.ts
-var DADSCORD_GUILD_ID = "319560327719026709";
-var DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
-var ownsVoiceChat = (userId, permissionOverwrites) => permissionOverwrites?.[userId]?.allow === DADSCORD_OWNERSHIP_PERMISSION_BITFIELD;
 var NotificationEvents = {
   VOICE_AUTOCLAIM: 1 << 1,
   NEW_VOICE_CONTROLLER: 1 << 2,

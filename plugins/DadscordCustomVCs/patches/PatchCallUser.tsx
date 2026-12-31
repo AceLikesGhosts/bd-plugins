@@ -1,6 +1,8 @@
 import { React } from '@lib/components';
 import ChannelStore from '@lib/stores/ChannelStore';
-import DadscordAutoBans, { meta, ownsVoiceChat } from '..';
+import DadscordAutoBans, { meta } from '..';
+import { ownsVoiceChat as dadscordOwnsVoiceChat } from '../servers/dadscord';
+import { ownsVoiceChat as socalizeOwnsVoiceChat } from '../servers/socalize';
 
 function CrownIcon(props: any) {
     return <svg width={"1em"} height={"1em"} viewBox={"0 0 24 24"} fill={"none"} xmlns={"http://www.w3.org/2000/svg"} aria-hidden={"true"} focusable={"false"} {...props}>
@@ -39,8 +41,10 @@ export async function PatchCallUser() {
         }
 
         const channel = ChannelStore.getChannel(args[0].channelId);
+        const uid = args[0].user.id;
+        const overrides = channel?.permissionOverwrites_;
 
-        if(!ownsVoiceChat(args[0].user.id, channel?.permissionOverwrites_)) {
+        if(!dadscordOwnsVoiceChat(uid, overrides) || !socalizeOwnsVoiceChat(uid, overrides)) {
             return ret;
         }
 

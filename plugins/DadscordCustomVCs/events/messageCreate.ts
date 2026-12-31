@@ -2,8 +2,8 @@ import ChannelStore from '@lib/stores/ChannelStore';
 import type { Message } from '@lib/stores/MessageStore';
 import UserStore from '@lib/stores/UserStore';
 import VoiceStateStore from '@lib/stores/VoiceStateStore';
-import DadscordAutoBans, { DADSCORD_GUILD_ID, logger, NotificationEvents, ownsVoiceChat } from '..';
-import { DADSCORD_VC_BOT_ID, newVoiceController } from '../voiceController';
+import DadscordAutoBans, { logger, NotificationEvents } from '..';
+import { DADSCORD_VC_BOT_ID, isDadscord, newVoiceController, ownsVoiceChat as dadscordOwnsVoiceChat } from '../servers/dadscord';
 
 
 type MessageCreateEvent = {
@@ -17,13 +17,15 @@ type MessageCreateEvent = {
 
 
 export const onMessageCreate = (e: MessageCreateEvent) => {
-    if(e.guildId !== DADSCORD_GUILD_ID && e.guildId !== undefined) return;
+    // we only need to listen for this if the server is Dadscord, as socalize uses text commands only
+    if(e.guildId === undefined) return;
+    if(!isDadscord(e.guildId)) return;
     if(!VoiceStateStore.isInChannel(e.channelId)) return;
 
     const channel = ChannelStore.getChannel(e.channelId);
     const authorId = e.message.author.id;
 
-    const weOwnVC = ownsVoiceChat(
+    const weOwnVC = dadscordOwnsVoiceChat(
         UserStore.getCurrentUser().id,
         channel.permissionOverwrites_
     );

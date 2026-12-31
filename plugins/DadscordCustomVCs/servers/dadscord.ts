@@ -1,7 +1,13 @@
 import HTTP from '@lib/modules/HTTP';
 import AuthenticationStore from '@lib/stores/AuthenticationStore';
 import { Message } from '@lib/stores/MessageStore';
-import { DADSCORD_GUILD_ID, logger } from '.';
+import { logger } from '..';
+import { Channel } from '@lib/stores/ChannelStore';
+
+export const DADSCORD_GUILD_ID = '319560327719026709';
+const DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
+export const isDadscord = (guildId: string) => guildId === DADSCORD_GUILD_ID;
+export const ownsVoiceChat = (userId: string, permissionOverwrites: Channel['permissionOverwrites_']) => permissionOverwrites?.[userId]?.allow === DADSCORD_OWNERSHIP_PERMISSION_BITFIELD;
 
 const ignoreInteractionNonces: Map<number, (interaction: any) => any> = new Map();
 export const getIgnoreInteractionFromNonce = (nonce: number) => ignoreInteractionNonces.get(nonce);

@@ -1,6 +1,5 @@
 import Logger from '@lib/logger';
 import Dispatcher from '@lib/modules/Dispatcher';
-import { Channel } from '@lib/stores/ChannelStore';
 import type { Cancel, Plugin } from 'betterdiscord';
 import { Settings } from './components/Settings';
 import meta from './config.json';
@@ -11,10 +10,7 @@ import { PatchInteractionModalCreate } from './patches/PatchInteractionModalCrea
 import PatchUserContext from './patches/PatchUserContext';
 export { meta };
 
-export const DADSCORD_GUILD_ID = '319560327719026709';
-
-const DADSCORD_OWNERSHIP_PERMISSION_BITFIELD = 2150697984n;
-export const ownsVoiceChat = (userId: string, permissionOverwrites: Channel['permissionOverwrites_']) => permissionOverwrites?.[userId]?.allow === DADSCORD_OWNERSHIP_PERMISSION_BITFIELD;
+// 1049600n
 
 export type AutoBanContext = {
     timestamp: Date;
